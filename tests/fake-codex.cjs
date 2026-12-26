@@ -121,6 +121,9 @@ function runSubagentTurn(threadId, turnId, subThreadId, subTurnId, payload) {
   }
 }
 
+// What goes on once the client has refused the request with id "approval-1".
+let onRefusal = null;
+
 function runPlainTurn(threadId, turnId, payload) {
   const answer = () => {
     sendMessage(threadId, turnId, payload);
@@ -129,6 +132,10 @@ function runPlainTurn(threadId, turnId, payload) {
 
   sendTurnStarted(threadId, turnId);
   switch (BEHAVIOR) {
+    case "asks-approval":
+      onRefusal = answer;
+      send({ id: "approval-1", method: "item/commandExecution/requestApproval", params: { threadId, turnId } });
+      break;
     case "turn-fails":
       sendError(threadId, turnId, true, "stream disconnected");
       sendTurnCompleted(threadId, turnId, "failed");
@@ -205,6 +212,12 @@ if (BEHAVIOR === "does-not-stop") {
 
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
+  if (message.id === "approval-1") {
+    if (message.error) {
+      onRefusal();
+    }
+    return;
+  }
 
   switch (message.method) {
     case "initialize":
@@ -227,6 +240,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       break;
 
     case "thread/start": {
+      if (BEHAVIOR === "refuses-thread") {
+        send({ id: message.id, error: { code: -32600, message: "The model gpt-old is not available." } });
+        break;
+      }
       const threadId = "thr_" + state.nextThreadId++;
       saveState();
       send({ id: message.id, result: { thread: { id: threadId, cwd: message.params.cwd } } });

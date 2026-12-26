@@ -326,6 +326,25 @@ for (const [title, behavior] of [
   });
 }
 
+test("adversarial review fails with the reason when Codex refuses to start", () => {
+  const { repo, env } = makeRepoWithChange("refuses-thread");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, "The model gpt-old is not available.\n");
+  assert.equal(result.stdout, "");
+});
+
+test("adversarial review refuses what Codex asks permission for, and Codex goes on without it", () => {
+  const { repo, env } = makeRepoWithChange("asks-approval");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
+});
+
 for (const [moment, behavior] of [
   ["when it is asked for the usage", "dies-on-usage-question"],
   ["before the turn completes", "dies-mid-turn"]
