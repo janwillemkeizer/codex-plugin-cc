@@ -42,6 +42,7 @@ const UP_TO_DATE = {
   "https://upstream.test/commit": { sha: REVIEWED_SHA }
 };
 
+// A source without an answer fails.
 function fakeFetch(answers, calls = []) {
   return async (url) => {
     calls.push(url);
@@ -190,8 +191,11 @@ test("the sources are read again once the interval has passed", async () => {
 test("a source that fails is read again at the next review, and the others keep their answer", async () => {
   const statePath = path.join(makeTempDir(), "maintenance.json");
   const calls = [];
-  const answers = { ...UP_TO_DATE, "https://fork.test/plugin.json": { version: "2.1.0" } };
-  delete answers["https://registry.test/codex"];
+  const answers = {
+    ...UP_TO_DATE,
+    "https://registry.test/codex": undefined,
+    "https://fork.test/plugin.json": { version: "2.1.0" }
+  };
   const start = new Date("2026-12-26T12:00:00Z");
 
   const first = await check({ statePath, fetchJson: fakeFetch(answers, calls), now: start });
@@ -213,11 +217,9 @@ test("a source that fails at a later check keeps the answer it gave before", asy
   const start = new Date("2026-12-26T12:00:00Z");
   const first = await check({ statePath, fetchJson: fakeFetch(answers), now: start });
 
-  const withoutRegistry = { ...answers };
-  delete withoutRegistry["https://registry.test/codex"];
   const later = await check({
     statePath,
-    fetchJson: fakeFetch(withoutRegistry),
+    fetchJson: fakeFetch({ ...answers, "https://registry.test/codex": undefined }),
     now: new Date(start.getTime() + 8 * DAY_MS)
   });
 
@@ -752,12 +754,14 @@ test("a lookup that misses a source keeps a failed update from running again", a
   const answers = { ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } };
   await check({ statePath, fetchJson: fakeFetch(answers), now: start });
   carryOut({ codexCli: "0.180.0" }, { statePath, run: () => ({ status: 1, signal: null }) });
-  const { "https://registry.test/codex": missing, ...withoutNpm } = answers;
 
-  await check({ statePath, fetchJson: fakeFetch(withoutNpm), now: new Date(start.getTime() + 8 * DAY_MS) });
+  await check({
+    statePath,
+    fetchJson: fakeFetch({ ...answers, "https://registry.test/codex": undefined }),
+    now: new Date(start.getTime() + 8 * DAY_MS)
+  });
   const afterLookup = carryOut({ codexCli: "0.180.0" }, { statePath });
 
-  assert.deepEqual(missing, { version: "0.180.0" });
   assert.deepEqual(afterLookup.commands, []);
 });
 
