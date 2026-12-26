@@ -172,20 +172,24 @@ function describeFailure(result) {
   return result.signal ? `signal ${result.signal}` : `exit ${result.status}`;
 }
 
+function stillBehind(item, reason) {
+  return { failed: true, notice: `${item.state} ${reason}: ${item.command}` };
+}
+
 // Each update returns its notice and whether the item is still behind.
 function updateCodexCli(item, options) {
   const result = options.run(item.command);
   if (result.status !== 0) {
-    return { failed: true, notice: `${item.state} The update failed (${describeFailure(result)}): ${item.command}` };
+    return stillBehind(item, `The update failed (${describeFailure(result)})`);
   }
-  const now = parseVersion(options.readCodexVersion());
+  const now = parseVersion(options.readCodexVersion())?.join(".");
   if (!now) {
-    return { failed: true, notice: `${item.state} The update ran and the installed version cannot be read: ${item.command}` };
+    return stillBehind(item, "The update ran and the installed version cannot be read");
   }
-  if (isNewer(item.available, now.join("."))) {
-    return { failed: true, notice: `${item.state} The update ran and the installed version is still ${now.join(".")}: ${item.command}` };
+  if (isNewer(item.available, now)) {
+    return stillBehind(item, `The update ran and the installed version is still ${now}`);
   }
-  return { failed: false, notice: `Codex CLI updated from ${item.installed} to ${now.join(".")}.` };
+  return { failed: false, notice: `Codex CLI updated from ${item.installed} to ${now}.` };
 }
 
 function updatePlugin(item, options) {
@@ -194,7 +198,7 @@ function updatePlugin(item, options) {
   }
   const result = options.run(item.command);
   if (result.status !== 0) {
-    return { failed: true, notice: `${item.state} The update failed (${describeFailure(result)}): ${item.command}` };
+    return stillBehind(item, `The update failed (${describeFailure(result)})`);
   }
   return {
     failed: false,
