@@ -121,7 +121,7 @@ export function resolveReviewTarget(cwd, options = {}) {
 }
 
 function formatSection(title, body) {
-  return [`## ${title}`, "", body.trim() ? body.trim() : "(none)", ""].join("\n");
+  return [`## ${title}`, "", body.trim() || "(none)", ""].join("\n");
 }
 
 function formatUntrackedFile(cwd, relativePath) {
@@ -147,54 +147,33 @@ function formatUntrackedFile(cwd, relativePath) {
 }
 
 function collectWorkingTreeContext(cwd, state, changedFiles, diffs) {
-  const status = gitChecked(cwd, ["status", "--short", "--untracked-files=all"]).stdout.trim();
-
-  const untrackedBody = state.untracked.map((file) => formatUntrackedFile(cwd, file)).join("\n\n");
-
-  let parts;
-  if (diffs) {
-    const [stagedDiff, unstagedDiff] = diffs;
-    parts = [
-      formatSection("Git Status", status),
-      formatSection("Staged Diff", stagedDiff),
-      formatSection("Unstaged Diff", unstagedDiff),
-      formatSection("Untracked Files", untrackedBody)
-    ];
-  } else {
-    const stagedStat = gitChecked(cwd, ["diff", "--shortstat", "--cached"]).stdout.trim();
-    const unstagedStat = gitChecked(cwd, ["diff", "--shortstat"]).stdout.trim();
-    parts = [
-      formatSection("Git Status", status),
-      formatSection("Staged Diff Stat", stagedStat),
-      formatSection("Unstaged Diff Stat", unstagedStat),
-      formatSection("Changed Files", changedFiles.join("\n")),
-      formatSection("Untracked Files", untrackedBody)
-    ];
-  }
+  const status = gitChecked(cwd, ["status", "--short", "--untracked-files=all"]).stdout;
+  const changes = diffs
+    ? [formatSection("Staged Diff", diffs[0]), formatSection("Unstaged Diff", diffs[1])]
+    : [
+        formatSection("Staged Diff Stat", gitChecked(cwd, ["diff", "--shortstat", "--cached"]).stdout),
+        formatSection("Unstaged Diff Stat", gitChecked(cwd, ["diff", "--shortstat"]).stdout),
+        formatSection("Changed Files", changedFiles.join("\n"))
+      ];
+  const untracked = state.untracked.map((file) => formatUntrackedFile(cwd, file)).join("\n\n");
 
   return {
     summary: `Reviewing ${state.staged.length} staged, ${state.unstaged.length} unstaged, and ${state.untracked.length} untracked file(s).`,
-    content: parts.join("\n")
+    content: [formatSection("Git Status", status), ...changes, formatSection("Untracked Files", untracked)].join("\n")
   };
 }
 
 function collectBranchContext(cwd, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs }) {
-  const logOutput = gitChecked(cwd, ["log", "--oneline", "--decorate", commitRange]).stdout.trim();
-  const diffStat = gitChecked(cwd, ["diff", "--stat", commitRange]).stdout.trim();
+  const logOutput = gitChecked(cwd, ["log", "--oneline", "--decorate", commitRange]).stdout;
+  const diffStat = gitChecked(cwd, ["diff", "--stat", commitRange]).stdout;
 
   return {
     summary: `Reviewing branch ${currentBranch} against ${baseRef} from merge-base ${mergeBase}.`,
-    content: diffs
-      ? [
-          formatSection("Commit Log", logOutput),
-          formatSection("Diff Stat", diffStat),
-          formatSection("Branch Diff", diffs[0])
-        ].join("\n")
-      : [
-          formatSection("Commit Log", logOutput),
-          formatSection("Diff Stat", diffStat),
-          formatSection("Changed Files", changedFiles.join("\n"))
-        ].join("\n")
+    content: [
+      formatSection("Commit Log", logOutput),
+      formatSection("Diff Stat", diffStat),
+      diffs ? formatSection("Branch Diff", diffs[0]) : formatSection("Changed Files", changedFiles.join("\n"))
+    ].join("\n")
   };
 }
 
