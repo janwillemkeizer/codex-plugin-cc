@@ -150,7 +150,10 @@ function runPlainTurn(threadId, turnId, payload) {
 
 const args = process.argv.slice(2);
 if (args[0] === "--version") {
-  console.log("codex-cli " + (process.env.FAKE_CODEX_VERSION || "test"));
+  // An update command in a test writes this file: it stands for the newly installed CLI.
+  const installed = path.join(__dirname, "fake-codex-version");
+  const version = fs.existsSync(installed) ? fs.readFileSync(installed, "utf8").trim() : process.env.FAKE_CODEX_VERSION;
+  console.log("codex-cli " + (version || "test"));
   process.exit(0);
 }
 if (args[0] === "app-server" && args[1] === "--help") {

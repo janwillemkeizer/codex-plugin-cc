@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +10,8 @@ const SWITCH_ENV = "CODEX_PLUGIN_MAINTENANCE";
 const CONFIG_ENV = "CODEX_PLUGIN_MAINTENANCE_CONFIG";
 const STATE_ENV = "CODEX_PLUGIN_MAINTENANCE_STATE";
 const LOOKUP_TIMEOUT_MS = 4000;
+const UPDATE_TIMEOUT_MS = 120000;
+const LOCK_STALE_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function parseVersion(text) {
@@ -102,31 +105,143 @@ async function refresh(state, config, now, fetchJson, signal) {
   };
 }
 
-export function buildNotices({ config, remote, codexVersionText, pluginVersion }) {
-  const notices = [];
+/**
+ * Lists what is behind, in a fixed order. An item with a `command` can be carried out by running
+ * it; the upstream item is an order for a reader, because it takes a judgement.
+ */
+export function findWork({ config, remote, codexVersionText, pluginVersion }) {
+  const work = [];
 
   if (isNewer(remote.codexCli, codexVersionText)) {
     const installed = parseVersion(codexVersionText).join(".");
-    notices.push(`Codex CLI ${installed} is installed and ${remote.codexCli} is available. Update: ${config.codexCli.update}`);
+    const state = `Codex CLI ${installed} is installed and ${remote.codexCli} is available.`;
+    work.push({
+      kind: "codexCli",
+      installed,
+      available: remote.codexCli,
+      command: config.codexCli.update,
+      state,
+      message: `${state} Update: ${config.codexCli.update}`
+    });
   }
 
   if (isNewer(remote.plugin, pluginVersion)) {
-    notices.push(`This plugin is ${pluginVersion} and ${remote.plugin} is published. Update: ${config.plugin.update}`);
+    const state = `This plugin is ${pluginVersion} and ${remote.plugin} is published.`;
+    work.push({
+      kind: "plugin",
+      installed: pluginVersion,
+      available: remote.plugin,
+      command: config.plugin.update,
+      state,
+      message: `${state} Update: ${config.plugin.update}`
+    });
   }
 
   if (remote.upstreamSha && remote.upstreamSha !== config.upstream.reviewedSha) {
-    notices.push(
-      `${config.upstream.repo} moved from ${config.upstream.reviewedSha.slice(0, 7)} (the commit this fork last reviewed) to ${remote.upstreamSha.slice(0, 7)}. Read what changed and set upstream.reviewedSha in maintenance.json.`
-    );
+    work.push({
+      kind: "upstream",
+      message: `${config.upstream.repo} moved from ${config.upstream.reviewedSha.slice(0, 7)} (the commit this fork last reviewed) to ${remote.upstreamSha.slice(0, 7)}. Carry out "When upstream moves" from this fork's README.`
+    });
   }
 
-  return notices;
+  return work;
+}
+
+export function buildNotices(facts) {
+  return findWork(facts).map((item) => item.message);
+}
+
+function runShell(command) {
+  return spawnSync("sh", ["-c", command], { stdio: "ignore", timeout: UPDATE_TIMEOUT_MS });
+}
+
+function describeFailure(result) {
+  return result.signal ? `signal ${result.signal}` : `exit ${result.status}`;
+}
+
+function updateCodexCli(item, options) {
+  const result = options.run(item.command);
+  if (result.status !== 0) {
+    return `${item.state} The update failed (${describeFailure(result)}): ${item.command}`;
+  }
+  const now = options.readCodexVersion();
+  if (isNewer(item.available, now)) {
+    return `${item.state} The update ran and the installed version is still ${parseVersion(now).join(".")}: ${item.command}`;
+  }
+  return `Codex CLI updated from ${item.installed} to ${parseVersion(now).join(".")}.`;
+}
+
+function updatePlugin(item, options) {
+  if (options.pluginInstalled(item.available)) {
+    return `This plugin is ${item.installed} and ${item.available} is installed. Restart Claude Code to load it.`;
+  }
+  const result = options.run(item.command);
+  if (result.status !== 0) {
+    return `${item.state} The update failed (${describeFailure(result)}): ${item.command}`;
+  }
+  return `This plugin was updated from ${item.installed} to ${item.available}. An open Claude Code session loads it after a restart.`;
+}
+
+// One review at a time runs update commands: two installs of one package at once corrupt it.
+function takeLock(lockPath, now) {
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  try {
+    fs.mkdirSync(lockPath);
+    return true;
+  } catch {
+    if (now.getTime() - fs.statSync(lockPath).mtimeMs < LOCK_STALE_MS) {
+      return false;
+    }
+    fs.utimesSync(lockPath, now, now);
+    return true;
+  }
+}
+
+/**
+ * Carries out the work that has a command and returns one notice per item: what was done, what
+ * failed, or what is left for a reader. With CODEX_PLUGIN_MAINTENANCE=notify, or while another
+ * review holds the lock, it runs nothing and the notices name the commands. It never throws.
+ *
+ * @param {ReturnType<typeof findWork>} work
+ * @param {{ readCodexVersion: () => string, pluginInstalled: (version: string) => boolean, env?: NodeJS.ProcessEnv, statePath?: string, run?: (command: string) => { status: number | null, signal: string | null }, now?: Date }} options
+ */
+export function carryOutMaintenance(work, options) {
+  const env = options.env ?? process.env;
+  const plain = work.map((item) => item.message);
+  if (env[SWITCH_ENV] === "notify" || !work.some((item) => item.command)) {
+    return plain;
+  }
+
+  const lockPath = `${options.statePath ?? resolveStatePath(env)}.lock`;
+  let locked = false;
+  try {
+    locked = takeLock(lockPath, options.now ?? new Date());
+    if (!locked) {
+      return plain;
+    }
+    const tools = { ...options, run: options.run ?? runShell };
+    return work.map((item) => {
+      if (item.kind === "codexCli") {
+        return updateCodexCli(item, tools);
+      }
+      if (item.kind === "plugin") {
+        return updatePlugin(item, tools);
+      }
+      return item.message;
+    });
+  } catch {
+    return plain;
+  } finally {
+    if (locked) {
+      fs.rmSync(lockPath, { recursive: true, force: true });
+    }
+  }
 }
 
 /**
  * Tells what the plugin depends on has moved: the Codex CLI, the published plugin and the upstream
  * repository. The sources are read once per interval; the installed versions are compared at every
- * review. It never fails a review: any error gives no notices. Aborting `options.signal` ends the
+ * review. It never fails a review: any error gives no work. Aborting `options.signal` ends the
  * lookups that are still running; they count as failed sources.
  */
 export async function checkMaintenance(options) {
@@ -147,7 +262,7 @@ export async function checkMaintenance(options) {
       fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
     }
 
-    return buildNotices({
+    return findWork({
       config,
       remote: state.remote,
       codexVersionText: options.codexVersionText,

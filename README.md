@@ -56,23 +56,45 @@ message with the words "usage limit" and the maintenance lookups are not waited 
 
 ## Maintenance
 
-The plugin depends on three things outside this repository. A review reads them at most once per
-seven days and prints a notice under its result (in the `maintenance` field with `--json`) while
-one of them is ahead:
+The plugin depends on three things outside this repository. A review looks them up at most once
+per seven days and compares them with what is installed at every review:
 
-- the Codex CLI: the installed version against the newest on npm;
-- this plugin: the installed version against the one on this fork's `main`;
-- upstream: the newest commit of `openai/codex-plugin-cc` against the one this fork last reviewed.
+| What | Compared | When it is behind |
+|---|---|---|
+| Codex CLI | the installed version against the newest on npm | the review runs `codexCli.update` and reads the version again |
+| This plugin | the installed version against the one on this fork's `main` | the review runs `plugin.update`; an open Claude Code session loads the new version after a restart |
+| Upstream | the newest commit of `openai/codex-plugin-cc` against `upstream.reviewedSha` | the review gives the order to carry out "When upstream moves" below |
 
-`plugins/codex/maintenance.json` holds the sources, the interval and `upstream.reviewedSha`. After
-reading what upstream changed, set that field to the new commit. `CODEX_PLUGIN_MAINTENANCE=off`
-switches the check off. A source that cannot be reached is read again at the next review and never
-fails the review.
+The review prints its result first and then carries out the updates. Each one ends in a notice
+under the result (in the `maintenance` field with `--json`): what was updated, which command failed
+with which exit status, or what is left to do. A failed update never changes the review's result or
+exit status and is tried again at the next review. One review at a time runs updates; a review
+that ends on a usage limit runs none.
+
+`plugins/codex/maintenance.json` holds the sources, the commands, the interval and
+`upstream.reviewedSha`. `CODEX_PLUGIN_MAINTENANCE=notify` reports without running a command and
+`CODEX_PLUGIN_MAINTENANCE=off` switches the check off. A source that cannot be reached is read
+again at the next review.
 
 The workflow in `.github/workflows/ci.yml` runs on every push and once a week. It installs the
-newest Codex CLI, runs the tests and type-checks the three app-server requests the plugin sends
-against the protocol types that CLI generates, so a breaking change in the CLI turns the weekly run
-red. Dependabot proposes updates for the two development dependencies and the workflow's actions.
+newest Codex CLI, runs the tests and type-checks the app-server requests the plugin sends against
+the protocol types that CLI generates, so a breaking change in the CLI turns the weekly run red.
+Dependabot proposes updates for the two development dependencies and the workflow's actions.
+
+### When upstream moves
+
+In a clone of this fork, with `upstream` pointing at `openai/codex-plugin-cc`:
+
+1. `git fetch upstream` and read `git log <upstream.reviewedSha>..upstream/main`. The files this
+   fork still shares with upstream are `plugins/codex/scripts/codex-companion.mjs`, the modules in
+   `plugins/codex/scripts/lib/`, `plugins/codex/prompts/adversarial-review.md` and
+   `plugins/codex/schemas/review-output.schema.json`; a change elsewhere matters only when it
+   fixes the protocol or a security problem.
+2. Port what applies, test first, and run `npm test` and `npm run build`.
+3. Set `upstream.reviewedSha` in `plugins/codex/maintenance.json` to the upstream commit that was
+   read, also when nothing was ported, add a line to `plugins/codex/CHANGELOG.md` and run
+   `npm run bump-version -- <next version>`.
+4. Push to `main`. The next review installs the new version.
 
 ## Install
 

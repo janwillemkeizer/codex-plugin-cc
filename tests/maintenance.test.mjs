@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
 import { initGitRepo, makeTempDir, run, runAsync } from "./helpers.mjs";
+import * as maintenance from "../plugins/codex/scripts/lib/maintenance.mjs";
 import {
   buildNotices,
   checkMaintenance,
@@ -23,8 +24,8 @@ const NEWER_SHA = `bbbbbbb${"2".repeat(33)}`;
 
 const CONFIG = {
   intervalDays: 7,
-  codexCli: { latestUrl: "https://registry.test/codex", update: "npm install -g @openai/codex@latest" },
-  plugin: { manifestUrl: "https://fork.test/plugin.json", update: "claude plugin update codex@openai-codex" },
+  codexCli: { latestUrl: "https://registry.test/codex", update: "update-codex-cli" },
+  plugin: { manifestUrl: "https://fork.test/plugin.json", update: "update-plugin" },
   upstream: {
     repo: "openai/codex-plugin-cc",
     commitUrl: "https://upstream.test/commit",
@@ -49,8 +50,8 @@ function fakeFetch(answers, calls = []) {
   };
 }
 
-function check(overrides = {}) {
-  return checkMaintenance({
+async function check(overrides = {}) {
+  const work = await checkMaintenance({
     env: {},
     config: CONFIG,
     statePath: path.join(makeTempDir(), "state", "maintenance.json"),
@@ -60,6 +61,7 @@ function check(overrides = {}) {
     fetchJson: fakeFetch(UP_TO_DATE),
     ...overrides
   });
+  return work.map((item) => item.message);
 }
 
 test("parseVersion reads the first three-part version from a text", () => {
@@ -105,7 +107,7 @@ test("a newer Codex CLI gives a notice with both versions and the update command
   });
 
   assert.deepEqual(notices, [
-    "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: npm install -g @openai/codex@latest"
+    "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli"
   ]);
 });
 
@@ -115,7 +117,7 @@ test("a newer plugin on the fork gives a notice with both versions and the updat
   });
 
   assert.deepEqual(notices, [
-    "This plugin is 2.0.0 and 2.1.0 is published. Update: claude plugin update codex@openai-codex"
+    "This plugin is 2.0.0 and 2.1.0 is published. Update: update-plugin"
   ]);
 });
 
@@ -128,7 +130,7 @@ test("an upstream commit past the reviewed one gives a notice that names both", 
   });
 
   assert.deepEqual(notices, [
-    "openai/codex-plugin-cc moved from aaaaaaa (the commit this fork last reviewed) to bbbbbbb. Read what changed and set upstream.reviewedSha in maintenance.json."
+    "openai/codex-plugin-cc moved from aaaaaaa (the commit this fork last reviewed) to bbbbbbb. Carry out \"When upstream moves\" from this fork's README."
   ]);
 });
 
@@ -190,7 +192,7 @@ test("a source that fails is read again at the next review, and the others keep 
   const start = new Date("2026-12-26T12:00:00Z");
 
   const first = await check({ statePath, fetchJson: fakeFetch(answers, calls), now: start });
-  assert.deepEqual(first, ["This plugin is 2.0.0 and 2.1.0 is published. Update: claude plugin update codex@openai-codex"]);
+  assert.deepEqual(first, ["This plugin is 2.0.0 and 2.1.0 is published. Update: update-plugin"]);
 
   const second = await check({
     statePath,
@@ -293,7 +295,9 @@ async function withSources(answers, fn) {
   }
 }
 
-function makeReviewSetup(base, behavior = "review-ok") {
+// The update commands of a test only write to its own folders: `update-codex-cli` and
+// `update-plugin` do not exist, so a test that runs one by mistake changes nothing.
+function makeReviewSetup(base, behavior = "review-ok", options = {}) {
   const repo = makeTempDir();
   const binDir = makeTempDir();
   const stateDir = makeTempDir();
@@ -309,17 +313,18 @@ function makeReviewSetup(base, behavior = "review-ok") {
     configPath,
     JSON.stringify({
       intervalDays: 7,
-      codexCli: { latestUrl: `${base}/codex`, update: "npm install -g @openai/codex@latest" },
-      plugin: { manifestUrl: `${base}/plugin`, update: "claude plugin update codex@openai-codex" },
+      codexCli: { latestUrl: `${base}/codex`, update: options.codexUpdate?.(binDir, stateDir) ?? "update-codex-cli" },
+      plugin: { manifestUrl: `${base}/plugin`, update: options.pluginUpdate?.(binDir, stateDir) ?? "update-plugin" },
       upstream: { repo: "openai/codex-plugin-cc", commitUrl: `${base}/upstream`, reviewedSha: "a".repeat(40) }
     })
   );
 
   return {
     repo,
+    stateDir,
     env: {
       ...buildEnv(binDir),
-      CODEX_PLUGIN_MAINTENANCE: "on",
+      CODEX_PLUGIN_MAINTENANCE: options.mode ?? "notify",
       CODEX_PLUGIN_MAINTENANCE_CONFIG: configPath,
       CODEX_PLUGIN_MAINTENANCE_STATE: path.join(stateDir, "maintenance.json"),
       FAKE_CODEX_VERSION: "0.177.4"
@@ -332,7 +337,7 @@ test("a review shows the maintenance notices after its result, and --json carrie
     { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } },
     async (base, hits) => {
       const { repo, env } = makeReviewSetup(base);
-      const notice = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: npm install -g @openai/codex@latest";
+      const notice = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli";
 
       const plain = await runAsync("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
       assert.equal(plain.status, 0, plain.stderr);
@@ -399,9 +404,280 @@ test("a review that succeeds waits for maintenance sources that answer after it"
 
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout).maintenance, [
-      "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: npm install -g @openai/codex@latest"
+      "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli"
     ]);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+const BEHIND = { codexCli: "0.180.0", plugin: "2.5.0", upstreamSha: NEWER_SHA };
+const CLI_NOTICE = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli";
+const PLUGIN_NOTICE = "This plugin is 2.0.0 and 2.5.0 is published. Update: update-plugin";
+const UPSTREAM_NOTICE =
+  "openai/codex-plugin-cc moved from aaaaaaa (the commit this fork last reviewed) to bbbbbbb. Carry out \"When upstream moves\" from this fork's README.";
+
+function carryOut(remote, overrides = {}) {
+  const commands = [];
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const notices = maintenance.carryOutMaintenance(
+    maintenance.findWork({ config: CONFIG, remote, codexVersionText: "codex-cli 0.177.4", pluginVersion: "2.0.0" }),
+    {
+      env: {},
+      statePath,
+      run: (command) => {
+        commands.push(command);
+        return { status: 0, signal: null };
+      },
+      readCodexVersion: () => "codex-cli 0.180.0",
+      pluginInstalled: () => false,
+      ...overrides
+    }
+  );
+  return { notices, commands, lockPath: `${overrides.statePath ?? statePath}.lock` };
+}
+
+test("carrying out maintenance updates the Codex CLI and the plugin, and leaves upstream as an order", () => {
+  const { notices, commands, lockPath } = carryOut(BEHIND);
+
+  assert.deepEqual(commands, ["update-codex-cli", "update-plugin"]);
+  assert.deepEqual(notices, [
+    "Codex CLI updated from 0.177.4 to 0.180.0.",
+    "This plugin was updated from 2.0.0 to 2.5.0. An open Claude Code session loads it after a restart.",
+    UPSTREAM_NOTICE
+  ]);
+  assert.equal(fs.existsSync(lockPath), false, "the lock is released");
+});
+
+test("an update command that fails is reported with its exit status, and the next one still runs", () => {
+  const ran = [];
+  const { notices } = carryOut(BEHIND, {
+    run: (command) => {
+      ran.push(command);
+      const status = command === "update-codex-cli" ? 243 : 0;
+      return { status, signal: null };
+    },
+    readCodexVersion: () => "codex-cli 0.177.4"
+  });
+
+  assert.equal(notices[0], "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update failed (exit 243): update-codex-cli");
+  assert.equal(notices[1], "This plugin was updated from 2.0.0 to 2.5.0. An open Claude Code session loads it after a restart.");
+  assert.deepEqual(ran, ["update-codex-cli", "update-plugin"]);
+});
+
+test("an update command that was stopped is reported with its signal", () => {
+  const { notices } = carryOut(
+    { plugin: "2.5.0" },
+    { run: () => ({ status: null, signal: "SIGTERM" }) }
+  );
+
+  assert.deepEqual(notices, ["This plugin is 2.0.0 and 2.5.0 is published. The update failed (signal SIGTERM): update-plugin"]);
+});
+
+test("a Codex CLI update that leaves the old version installed is reported as not done", () => {
+  const { notices } = carryOut({ codexCli: "0.180.0" }, { readCodexVersion: () => "codex-cli 0.177.4" });
+
+  assert.deepEqual(notices, [
+    "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update ran and the installed version is still 0.177.4: update-codex-cli"
+  ]);
+});
+
+test("a Codex CLI update that installs a newer version than the one looked up counts as done", () => {
+  const { notices } = carryOut({ codexCli: "0.180.0" }, { readCodexVersion: () => "codex-cli 0.181.2" });
+
+  assert.deepEqual(notices, ["Codex CLI updated from 0.177.4 to 0.181.2."]);
+});
+
+test("a plugin version that is installed already is not installed again", () => {
+  const asked = [];
+  const { notices, commands } = carryOut(
+    { plugin: "2.5.0" },
+    {
+      pluginInstalled: (version) => {
+        asked.push(version);
+        return true;
+      }
+    }
+  );
+
+  assert.deepEqual(asked, ["2.5.0"]);
+  assert.deepEqual(commands, []);
+  assert.deepEqual(notices, ["This plugin is 2.0.0 and 2.5.0 is installed. Restart Claude Code to load it."]);
+});
+
+test("with CODEX_PLUGIN_MAINTENANCE=notify nothing is run and the notices name the commands", () => {
+  const { notices, commands } = carryOut(BEHIND, { env: { CODEX_PLUGIN_MAINTENANCE: "notify" } });
+
+  assert.deepEqual(commands, []);
+  assert.deepEqual(notices, [CLI_NOTICE, PLUGIN_NOTICE, UPSTREAM_NOTICE]);
+});
+
+test("nothing is run while another review holds the lock, and that lock is left alone", () => {
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  fs.mkdirSync(`${statePath}.lock`);
+
+  const { notices, commands } = carryOut(BEHIND, { statePath });
+
+  assert.deepEqual(commands, []);
+  assert.deepEqual(notices, [CLI_NOTICE, PLUGIN_NOTICE, UPSTREAM_NOTICE]);
+  assert.equal(fs.existsSync(`${statePath}.lock`), true);
+});
+
+test("a lock older than ten minutes is taken over", () => {
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  fs.mkdirSync(`${statePath}.lock`);
+  const now = new Date("2026-12-26T12:00:00Z");
+  const elevenMinutesAgo = new Date(now.getTime() - 11 * 60 * 1000);
+  fs.utimesSync(`${statePath}.lock`, elevenMinutesAgo, elevenMinutesAgo);
+
+  const { commands } = carryOut({ codexCli: "0.180.0" }, { statePath, now });
+
+  assert.deepEqual(commands, ["update-codex-cli"]);
+  assert.equal(fs.existsSync(`${statePath}.lock`), false);
+});
+
+test("a lock of nine minutes old is still another review's", () => {
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  fs.mkdirSync(`${statePath}.lock`);
+  const now = new Date("2026-12-26T12:00:00Z");
+  const nineMinutesAgo = new Date(now.getTime() - 9 * 60 * 1000);
+  fs.utimesSync(`${statePath}.lock`, nineMinutesAgo, nineMinutesAgo);
+
+  const { commands } = carryOut({ codexCli: "0.180.0" }, { statePath, now });
+
+  assert.deepEqual(commands, []);
+});
+
+test("the lock is released when an update command throws, and the review goes on", () => {
+  const { notices, lockPath } = carryOut(
+    { codexCli: "0.180.0" },
+    {
+      run: () => {
+        throw new Error("spawn failed");
+      }
+    }
+  );
+
+  assert.deepEqual(notices, [CLI_NOTICE]);
+  assert.equal(fs.existsSync(lockPath), false);
+});
+
+test("no lock is taken when only upstream moved or nothing is behind", () => {
+  const statePath = path.join(makeTempDir(), "state", "maintenance.json");
+
+  const upstream = carryOut({ upstreamSha: NEWER_SHA }, { statePath });
+  const nothing = carryOut({}, { statePath });
+
+  assert.deepEqual(upstream.notices, [UPSTREAM_NOTICE]);
+  assert.deepEqual(nothing.notices, []);
+  assert.equal(fs.existsSync(path.dirname(statePath)), false);
+});
+
+const WRITE_CLI_UPDATE = (binDir, stateDir) =>
+  `printf 0.180.0 > "${path.join(binDir, "fake-codex-version")}"; echo codex >> "${path.join(stateDir, "updates.log")}"`;
+const WRITE_PLUGIN_UPDATE = (binDir, stateDir) => `echo plugin >> "${path.join(stateDir, "updates.log")}"`;
+const PLUGIN_VERSION = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "plugins", "codex", ".claude-plugin", "plugin.json"), "utf8")
+).version;
+
+function updatesRun(stateDir) {
+  const log = path.join(stateDir, "updates.log");
+  return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [];
+}
+
+test("a review carries out the updates itself, once, and reports what it did", async () => {
+  await withSources(
+    { "/codex": { version: "0.180.0" }, "/plugin": { version: "99.0.0" }, "/upstream": { sha: "a".repeat(40) } },
+    async (base) => {
+      const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", {
+        mode: "on",
+        codexUpdate: WRITE_CLI_UPDATE,
+        pluginUpdate: WRITE_PLUGIN_UPDATE
+      });
+
+      const first = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+      assert.equal(first.status, 0, first.stderr);
+      const payload = JSON.parse(first.stdout);
+      assert.equal(payload.result.verdict, "needs-attention");
+      assert.deepEqual(payload.maintenance, [
+        "Codex CLI updated from 0.177.4 to 0.180.0.",
+        `This plugin was updated from ${PLUGIN_VERSION} to 99.0.0. An open Claude Code session loads it after a restart.`
+      ]);
+      assert.deepEqual(updatesRun(stateDir), ["codex", "plugin"]);
+
+      const second = await runAsync("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+      assert.equal(second.status, 0, second.stderr);
+      assert.match(second.stdout, /Verdict: needs-attention/);
+      assert.doesNotMatch(second.stdout, /Codex CLI/);
+      assert.deepEqual(updatesRun(stateDir), ["codex", "plugin", "plugin"], "the CLI is not updated twice");
+    }
+  );
+});
+
+test("a failing update leaves the review's result and exit status as they are", async () => {
+  await withSources(
+    { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } },
+    async (base) => {
+      const { repo, env } = makeReviewSetup(base, "review-ok", { mode: "on", codexUpdate: () => "exit 7" });
+
+      const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+      assert.equal(result.status, 0, result.stderr);
+      const payload = JSON.parse(result.stdout);
+      assert.equal(payload.result.verdict, "needs-attention");
+      assert.deepEqual(payload.maintenance, [
+        "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update failed (exit 7): exit 7"
+      ]);
+    }
+  );
+});
+
+test("a review without usage left runs no update", async () => {
+  await withSources(
+    { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } },
+    async (base) => {
+      const { repo, env, stateDir } = makeReviewSetup(base, "usage-exhausted", { mode: "on", codexUpdate: WRITE_CLI_UPDATE });
+      fs.writeFileSync(
+        env.CODEX_PLUGIN_MAINTENANCE_STATE,
+        JSON.stringify({ checkedAt: new Date().toISOString(), remote: { codexCli: "0.180.0", plugin: "0.0.1", upstreamSha: "a".repeat(40) } })
+      );
+
+      const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+      assert.equal(result.status, 1, result.stderr);
+      const payload = JSON.parse(result.stdout);
+      assert.equal(payload.usageLimitReached, true);
+      assert.equal(payload.maintenance.length, 1);
+      assert.match(payload.maintenance[0], /^Codex CLI 0\.177\.4 is installed and 0\.180\.0 is available\. Update: /);
+      assert.deepEqual(updatesRun(stateDir), []);
+    }
+  );
+});
+
+test("a plugin version that Claude Code has installed next to this one is not installed again", async () => {
+  await withSources(
+    { "/codex": { version: "0.177.4" }, "/plugin": { version: "99.0.0" }, "/upstream": { sha: "a".repeat(40) } },
+    async (base) => {
+      const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", { mode: "on", pluginUpdate: WRITE_PLUGIN_UPDATE });
+      const cache = path.join(makeTempDir(), "cache", "openai-codex", "codex");
+      const installed = path.join(cache, PLUGIN_VERSION);
+      fs.cpSync(path.join(ROOT, "plugins", "codex"), installed, {
+        recursive: true,
+        filter: (source) => !source.includes(".generated")
+      });
+      fs.mkdirSync(path.join(cache, "99.0.0", ".claude-plugin"), { recursive: true });
+      fs.writeFileSync(path.join(cache, "99.0.0", ".claude-plugin", "plugin.json"), JSON.stringify({ version: "99.0.0" }));
+
+      const result = await runAsync("node", [path.join(installed, "scripts", "codex-companion.mjs"), "adversarial-review", "--json"], {
+        cwd: repo,
+        env
+      });
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout).maintenance, [
+        `This plugin is ${PLUGIN_VERSION} and 99.0.0 is installed. Restart Claude Code to load it.`
+      ]);
+      assert.deepEqual(updatesRun(stateDir), []);
+    }
+  );
 });

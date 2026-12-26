@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -8,7 +9,7 @@ import { parseArgs, splitRawArgumentString } from "./lib/args.mjs";
 import { getCodexAvailability, parseStructuredOutput, readOutputSchema, runReviewTurn } from "./lib/codex.mjs";
 import { readJsonFile } from "./lib/fs.mjs";
 import { collectReviewContext, ensureGitRepository, resolveReviewTarget } from "./lib/git.mjs";
-import { checkMaintenance } from "./lib/maintenance.mjs";
+import { carryOutMaintenance, checkMaintenance } from "./lib/maintenance.mjs";
 import { interpolateTemplate, loadPromptTemplate } from "./lib/prompts.mjs";
 import { renderReviewResult } from "./lib/render.mjs";
 
@@ -77,12 +78,23 @@ async function handleAdversarialReview(argv) {
   });
   const parsed = parseStructuredOutput(result.finalMessage, result.errorMessage ?? result.stderr);
   if (result.usageLimitReached) {
-    // Without usage the caller moves on to another reviewer: the answer does not wait for lookups.
+    // Without usage the caller moves on to another reviewer: the answer waits for no lookup or update.
     lookups.abort();
   }
-  const notices = await maintenance;
+  const work = await maintenance;
+  const readNotices = () => {
+    if (result.usageLimitReached) {
+      return work.map((item) => item.message);
+    }
+    return carryOutMaintenance(work, {
+      readCodexVersion: () => getCodexAvailability(cwd).detail,
+      // Claude Code keeps each installed version of the plugin in a folder of its own.
+      pluginInstalled: (version) => fs.existsSync(path.join(ROOT_DIR, "..", version, ".claude-plugin", "plugin.json"))
+    });
+  };
 
   if (options.json) {
+    const notices = readNotices();
     const payload = {
       review: REVIEW_NAME,
       target,
@@ -117,7 +129,9 @@ async function handleAdversarialReview(argv) {
           targetLabel: context.target.label,
           reasoningSummary: result.reasoningSummary
         });
-    process.stdout.write(rendered + renderMaintenance(notices));
+    // The result is on screen before an update starts.
+    process.stdout.write(rendered);
+    process.stdout.write(renderMaintenance(readNotices()));
   }
 
   if (result.status !== 0) {

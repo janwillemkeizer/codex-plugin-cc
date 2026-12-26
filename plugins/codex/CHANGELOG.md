@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.0
+
+- A review carries out the maintenance it finds: it updates the Codex CLI and this plugin and reports what it did.
+- `CODEX_PLUGIN_MAINTENANCE=notify` reports without running a command.
+
 ## 2.1.0
 
 - A review returns at once when Codex has no usage left: it asks Codex before it starts a thread.
