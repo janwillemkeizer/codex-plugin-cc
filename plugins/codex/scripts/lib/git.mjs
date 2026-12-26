@@ -124,26 +124,20 @@ function formatSection(title, body) {
   return [`## ${title}`, "", body.trim() || "(none)", ""].join("\n");
 }
 
-function formatUntrackedFile(cwd, relativePath) {
-  const absolutePath = path.join(cwd, relativePath);
-  let buffer;
+function readUntrackedFile(absolutePath) {
   try {
     const stat = fs.statSync(absolutePath);
     if (stat.isDirectory()) {
-      return `### ${relativePath}\n(skipped: directory)`;
+      return "(skipped: directory)";
     }
     if (stat.size > MAX_UNTRACKED_BYTES) {
-      return `### ${relativePath}\n(skipped: ${stat.size} bytes exceeds ${MAX_UNTRACKED_BYTES} byte limit)`;
+      return `(skipped: ${stat.size} bytes exceeds ${MAX_UNTRACKED_BYTES} byte limit)`;
     }
-    buffer = fs.readFileSync(absolutePath);
+    const buffer = fs.readFileSync(absolutePath);
+    return isProbablyText(buffer) ? `\`\`\`\n${buffer.toString("utf8").trimEnd()}\n\`\`\`` : "(skipped: binary file)";
   } catch {
-    return `### ${relativePath}\n(skipped: broken symlink or unreadable file)`;
+    return "(skipped: broken symlink or unreadable file)";
   }
-  if (!isProbablyText(buffer)) {
-    return `### ${relativePath}\n(skipped: binary file)`;
-  }
-
-  return [`### ${relativePath}`, "```", buffer.toString("utf8").trimEnd(), "```"].join("\n");
 }
 
 function collectWorkingTreeContext(cwd, state, changedFiles, diffs) {
@@ -155,7 +149,7 @@ function collectWorkingTreeContext(cwd, state, changedFiles, diffs) {
         formatSection("Unstaged Diff Stat", gitChecked(cwd, ["diff", "--shortstat"]).stdout),
         formatSection("Changed Files", changedFiles.join("\n"))
       ];
-  const untracked = state.untracked.map((file) => formatUntrackedFile(cwd, file)).join("\n\n");
+  const untracked = state.untracked.map((file) => `### ${file}\n${readUntrackedFile(path.join(cwd, file))}`).join("\n\n");
 
   return {
     summary: `Reviewing ${state.staged.length} staged, ${state.unstaged.length} unstaged, and ${state.untracked.length} untracked file(s).`,
