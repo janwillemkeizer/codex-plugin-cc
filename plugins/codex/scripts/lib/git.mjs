@@ -20,14 +20,19 @@ function gitLines(cwd, args) {
   return gitChecked(cwd, args).stdout.trim().split("\n").filter(Boolean);
 }
 
-// Returns each command's output, or null as soon as together they exceed the inline limit.
-function readInlineDiffs(cwd, argSets) {
+/**
+ * Returns the output of `git diff` for each set of arguments, or null when the change is too large
+ * to send along: the diffs together exceed the byte limit, or there are too many files.
+ */
+function readInlineDiffs(cwd, changedFiles, argSets) {
   const outputs = [];
   let remainingBytes = MAX_INLINE_DIFF_BYTES;
   for (const args of argSets) {
     let output;
     try {
-      output = gitChecked(cwd, args, { maxBuffer: remainingBytes + 1 }).stdout;
+      output = gitChecked(cwd, ["diff", "--binary", "--no-ext-diff", "--submodule=diff", ...args], {
+        maxBuffer: remainingBytes + 1
+      }).stdout;
     } catch (error) {
       if (error.code === "ENOBUFS") {
         return null;
@@ -40,7 +45,7 @@ function readInlineDiffs(cwd, argSets) {
     }
     outputs.push(output);
   }
-  return outputs;
+  return changedFiles.length <= MAX_INLINE_FILES ? outputs : null;
 }
 
 export function ensureGitRepository(cwd) {
@@ -193,43 +198,36 @@ function collectBranchContext(cwd, { baseRef, currentBranch, mergeBase, commitRa
   };
 }
 
-function buildAdversarialCollectionGuidance(includeDiff) {
-  if (includeDiff) {
-    return "Use the repository context below as primary evidence.";
-  }
-
-  return "The repository context below is a lightweight summary. Inspect the target diff yourself with read-only git commands before finalizing findings.";
+function buildCollectionGuidance(diffs) {
+  return diffs
+    ? "Use the repository context below as primary evidence."
+    : "The repository context below is a lightweight summary. Inspect the target diff yourself with read-only git commands before finalizing findings.";
 }
 
 export function collectReviewContext(repoRoot, target) {
   const currentBranch = getCurrentBranch(repoRoot);
   let details;
-  let includeDiff;
+  let diffs;
 
   if (target.mode === "working-tree") {
     const state = getWorkingTreeState(repoRoot);
     const changedFiles = [...new Set([...state.staged, ...state.unstaged, ...state.untracked])].sort();
-    const diffs = readInlineDiffs(repoRoot, [
-      ["diff", "--cached", "--binary", "--no-ext-diff", "--submodule=diff"],
-      ["diff", "--binary", "--no-ext-diff", "--submodule=diff"]
-    ]);
-    includeDiff = diffs !== null && changedFiles.length <= MAX_INLINE_FILES;
-    details = collectWorkingTreeContext(repoRoot, state, changedFiles, includeDiff ? diffs : null);
+    diffs = readInlineDiffs(repoRoot, changedFiles, [["--cached"], []]);
+    details = collectWorkingTreeContext(repoRoot, state, changedFiles, diffs);
   } else {
     const { baseRef } = target;
     const mergeBase = gitChecked(repoRoot, ["merge-base", "HEAD", baseRef]).stdout.trim();
     const commitRange = `${mergeBase}..HEAD`;
     const changedFiles = gitLines(repoRoot, ["diff", "--name-only", commitRange]);
-    const diffs = readInlineDiffs(repoRoot, [["diff", "--binary", "--no-ext-diff", "--submodule=diff", commitRange]]);
-    includeDiff = diffs !== null && changedFiles.length <= MAX_INLINE_FILES;
-    details = collectBranchContext(repoRoot, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs: includeDiff ? diffs : null });
+    diffs = readInlineDiffs(repoRoot, changedFiles, [[commitRange]]);
+    details = collectBranchContext(repoRoot, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs });
   }
 
   return {
     repoRoot,
     branch: currentBranch,
     target,
-    collectionGuidance: buildAdversarialCollectionGuidance(includeDiff),
+    collectionGuidance: buildCollectionGuidance(diffs),
     ...details
   };
 }
