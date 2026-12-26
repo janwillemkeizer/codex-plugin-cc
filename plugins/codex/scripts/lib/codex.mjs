@@ -89,18 +89,7 @@ function emitProgress(onProgress, message) {
   }
 }
 
-function labelForThread(state, threadId) {
-  if (!threadId || threadId === state.threadId) {
-    return null;
-  }
-  return state.threadLabels.get(threadId) ?? threadId;
-}
-
 function registerThread(state, threadId, label = null) {
-  if (!threadId) {
-    return;
-  }
-
   state.threadIds.add(threadId);
   if (label) {
     state.threadLabels.set(threadId, label);
@@ -108,7 +97,8 @@ function registerThread(state, threadId, label = null) {
 }
 
 function describeSubagents(state, item) {
-  return (item.receiverThreadIds ?? []).map((threadId) => labelForThread(state, threadId) ?? threadId);
+  // The main thread goes by its id, also when it has a name.
+  return item.receiverThreadIds.map((id) => (id === state.threadId ? id : (state.threadLabels.get(id) ?? id)));
 }
 
 /** @param {ThreadItem} item */
@@ -224,7 +214,7 @@ function belongsToTurn(state, message) {
 
 /** @param {ThreadItem} item */
 function recordItem(state, item, lifecycle, threadId) {
-  const onMainThread = !threadId || threadId === state.threadId;
+  const onMainThread = threadId === state.threadId;
 
   if (item.type === "collabAgentToolCall") {
     if (onMainThread) {
@@ -235,7 +225,7 @@ function recordItem(state, item, lifecycle, threadId) {
         scheduleInferredCompletion(state);
       }
     }
-    for (const receiverThreadId of item.receiverThreadIds ?? []) {
+    for (const receiverThreadId of item.receiverThreadIds) {
       registerThread(state, receiverThreadId);
     }
     return;
@@ -270,7 +260,6 @@ function applyTurnNotification(state, message) {
       registerThread(state, message.params.threadId, message.params.threadName);
       break;
     case "turn/started":
-      registerThread(state, message.params.threadId);
       state.threadTurnIds.set(message.params.threadId, message.params.turn.id);
       if (message.params.threadId !== state.threadId) {
         state.activeSubagentTurns.add(message.params.threadId);
@@ -278,11 +267,11 @@ function applyTurnNotification(state, message) {
       emitProgress(state.onProgress, `Turn started (${message.params.turn.id}).`);
       break;
     case "item/started":
-      recordItem(state, message.params.item, "started", message.params.threadId ?? null);
+      recordItem(state, message.params.item, "started", message.params.threadId);
       emitProgress(state.onProgress, describeStartedItem(state, message.params.item));
       break;
     case "item/completed":
-      recordItem(state, message.params.item, "completed", message.params.threadId ?? null);
+      recordItem(state, message.params.item, "completed", message.params.threadId);
       emitProgress(state.onProgress, describeCompletedItem(state, message.params.item));
       break;
     case "error":
