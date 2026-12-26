@@ -5,7 +5,6 @@
  * @typedef {import("./app-server-protocol").ClientInfo} ClientInfo
  * @typedef {import("./app-server-protocol").InitializeCapabilities} InitializeCapabilities
  */
-import process from "node:process";
 import { spawn } from "node:child_process";
 import readline from "node:readline";
 
@@ -127,11 +126,7 @@ export class CodexAppServerClient {
   }
 
   async initialize() {
-    this.proc = spawn("codex", ["app-server"], {
-      cwd: this.cwd,
-      env: process.env,
-      stdio: ["pipe", "pipe", "pipe"]
-    });
+    this.proc = spawn("codex", ["app-server"], { cwd: this.cwd });
 
     this.proc.stdout.setEncoding("utf8");
     this.proc.stderr.setEncoding("utf8");
