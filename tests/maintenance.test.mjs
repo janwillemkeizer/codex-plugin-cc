@@ -8,13 +8,14 @@ import { fileURLToPath } from "node:url";
 
 import { buildEnv, installFakeCodex, maintenanceConfig } from "./fake-codex-fixture.mjs";
 import { makeGitRepo, makeTempDir, runAsync, waitFor } from "./helpers.mjs";
-import * as maintenance from "../plugins/codex/scripts/lib/maintenance.mjs";
 import {
+  carryOutMaintenance,
   checkMaintenance,
   findWork,
   isNewer,
   loadConfig,
-  parseVersion
+  parseVersion,
+  runShell
 } from "../plugins/codex/scripts/lib/maintenance.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -398,8 +399,8 @@ const UPSTREAM_NOTICE =
 function carryOut(remote, overrides = {}) {
   const commands = [];
   const statePath = path.join(makeTempDir(), "maintenance.json");
-  const notices = maintenance.carryOutMaintenance(
-    maintenance.findWork({ config: CONFIG, remote, codexVersionText: "codex-cli 0.177.4", pluginVersion: "2.0.0" }),
+  const notices = carryOutMaintenance(
+    findWork({ config: CONFIG, remote, codexVersionText: "codex-cli 0.177.4", pluginVersion: "2.0.0" }),
     {
       env: {},
       config: CONFIG,
@@ -841,7 +842,7 @@ function alive(pid) {
 test("an update that runs out of time is stopped together with the programs it started", async () => {
   const pidFile = path.join(makeTempDir(), "started.pid");
 
-  const result = maintenance.runShell(`sleep 30 & echo $! > "${pidFile}"; wait`, 500);
+  const result = runShell(`sleep 30 & echo $! > "${pidFile}"; wait`, 500);
 
   const started = Number(fs.readFileSync(pidFile, "utf8"));
   try {
@@ -856,6 +857,6 @@ test("an update that runs out of time is stopped together with the programs it s
 });
 
 test("an update that ends in time keeps its exit status", () => {
-  assert.equal(maintenance.runShell("exit 0", 5000).status, 0);
-  assert.equal(maintenance.runShell("exit 7", 5000).status, 7);
+  assert.equal(runShell("exit 0", 5000).status, 0);
+  assert.equal(runShell("exit 7", 5000).status, 7);
 });
