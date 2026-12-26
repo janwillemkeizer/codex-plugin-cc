@@ -27,7 +27,6 @@
  *   onProgress: ProgressReporter | null
  * }} TurnCaptureState
  */
-import { readJsonFile } from "./fs.mjs";
 import { CodexAppServerClient } from "./app-server.mjs";
 import { binaryAvailable } from "./process.mjs";
 
@@ -555,8 +554,4 @@ export function parseStructuredOutput(rawOutput, failureMessage) {
   } catch (error) {
     return { parsed: null, parseError: error.message, rawOutput };
   }
-}
-
-export function readOutputSchema(schemaPath) {
-  return readJsonFile(schemaPath);
 }

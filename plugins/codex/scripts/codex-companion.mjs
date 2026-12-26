@@ -6,7 +6,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { parseArgs, splitRawArgumentString } from "./lib/args.mjs";
-import { getCodexAvailability, parseStructuredOutput, readOutputSchema, runReviewTurn } from "./lib/codex.mjs";
+import { getCodexAvailability, parseStructuredOutput, runReviewTurn } from "./lib/codex.mjs";
 import { readJsonFile } from "./lib/fs.mjs";
 import { collectReviewContext, ensureGitRepository, resolveReviewTarget } from "./lib/git.mjs";
 import { carryOutMaintenance, checkMaintenance } from "./lib/maintenance.mjs";
@@ -74,7 +74,7 @@ async function handleAdversarialReview(argv) {
   const result = await runReviewTurn(context.repoRoot, {
     prompt: buildPrompt(context, focusText),
     model: options.model,
-    outputSchema: readOutputSchema(REVIEW_SCHEMA),
+    outputSchema: readJsonFile(REVIEW_SCHEMA),
     onProgress: options.json ? null : (message) => process.stderr.write(`[codex] ${message}\n`)
   });
   // A turn that failed has no answer to parse: what Codex wrote before the error is not the review.
