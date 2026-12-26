@@ -138,7 +138,7 @@ function runPlainTurn(threadId, turnId, payload) {
         item: {
           type: "reasoning",
           id: "reasoning_" + turnId,
-          summary: [{ text: "Inspected the prompt, gathered evidence, and checked the highest-risk paths first." }],
+          summary: ["Inspected the prompt, gathered evidence, and checked the highest-risk paths first."],
           content: []
         }
       }

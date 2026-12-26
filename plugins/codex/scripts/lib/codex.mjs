@@ -66,8 +66,12 @@ function buildTurnInput(prompt) {
   return [{ type: "text", text: prompt, text_elements: [] }];
 }
 
+function collapseWhitespace(text) {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 function shorten(text, limit = 96) {
-  const normalized = String(text ?? "").trim().replace(/\s+/g, " ");
+  const normalized = collapseWhitespace(text);
   if (normalized.length <= limit) {
     return normalized;
   }
@@ -76,52 +80,6 @@ function shorten(text, limit = 96) {
 
 function extractTurnId(message) {
   return message?.params?.turnId ?? message?.params?.turn?.id ?? null;
-}
-
-function normalizeReasoningText(text) {
-  return String(text ?? "").replace(/\s+/g, " ").trim();
-}
-
-function extractReasoningSections(value) {
-  if (!value) {
-    return [];
-  }
-
-  if (typeof value === "string") {
-    const normalized = normalizeReasoningText(value);
-    return normalized ? [normalized] : [];
-  }
-
-  if (Array.isArray(value)) {
-    return value.flatMap((entry) => extractReasoningSections(entry));
-  }
-
-  if (typeof value === "object") {
-    if (typeof value.text === "string") {
-      return extractReasoningSections(value.text);
-    }
-    if ("summary" in value) {
-      return extractReasoningSections(value.summary);
-    }
-    if ("content" in value) {
-      return extractReasoningSections(value.content);
-    }
-    if ("parts" in value) {
-      return extractReasoningSections(value.parts);
-    }
-  }
-
-  return [];
-}
-
-function mergeReasoningSections(existingSections, nextSections) {
-  const merged = [];
-  for (const section of [...existingSections, ...nextSections]) {
-    if (section && !merged.includes(section)) {
-      merged.push(section);
-    }
-  }
-  return merged;
 }
 
 /**
@@ -317,7 +275,8 @@ function recordItem(state, item, lifecycle, threadId) {
   }
 
   if (item.type === "reasoning" && lifecycle === "completed") {
-    state.reasoningSummary = mergeReasoningSections(state.reasoningSummary, extractReasoningSections(item.summary));
+    const sections = item.summary.map(collapseWhitespace).filter(Boolean);
+    state.reasoningSummary = [...new Set([...state.reasoningSummary, ...sections])];
   }
 }
 
