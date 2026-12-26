@@ -171,17 +171,6 @@ test("adversarial review reports progress on stderr, and not with --json", () =>
   assert.equal(json.stderr, "");
 });
 
-for (const behavior of ["with-subagent", "with-late-subagent-message", "with-subagent-no-main-turn-completed"]) {
-  test(`adversarial review completes when Codex uses a subagent (${behavior})`, () => {
-    const { repo, env } = makeRepoWithChange(behavior);
-
-    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
-  });
-}
-
 test("adversarial review fails outside a git repository", () => {
   const dir = makeTempDir();
   const binDir = makeTempDir();
@@ -326,23 +315,22 @@ test("another error Codex will not retry ends the review at once, and is no usag
   assert.equal(payload.parseError, "The model was not found.");
 });
 
-test("an error Codex retries does not end the review", () => {
-  const { repo, env } = makeRepoWithChange("retried-error");
+for (const [title, behavior] of [
+  ["adversarial review completes when Codex uses a subagent", "with-subagent"],
+  ["adversarial review completes when a subagent ends after the final answer", "with-late-subagent-message"],
+  ["adversarial review completes when only the subagent's turn is reported as completed", "with-subagent-no-main-turn-completed"],
+  ["an error Codex retries does not end the review", "retried-error"],
+  ["an error on a subagent's thread does not end the review", "subagent-error"]
+]) {
+  test(title, () => {
+    const { repo, env } = makeRepoWithChange(behavior);
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
 
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
-});
-
-test("an error on a subagent's thread does not end the review", () => {
-  const { repo, env } = makeRepoWithChange("subagent-error");
-
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
-});
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
+  });
+}
 
 test("adversarial review fails when the app-server exits before the turn completes", () => {
   const { repo, env } = makeRepoWithChange("dies-mid-turn");
