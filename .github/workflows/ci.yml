@@ -42,3 +42,22 @@ jobs:
 
       - name: Type-check against the Codex CLI's protocol
         run: npm run build
+
+  merge-dependabot:
+    name: Merge a green Dependabot update
+    needs: ci
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      # --match-head-commit refuses a branch that moved after the tests ran.
+      - name: Squash-merge the pull request
+        run: gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_URL: ${{ github.event.pull_request.html_url }}

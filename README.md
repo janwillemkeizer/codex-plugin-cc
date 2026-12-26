@@ -86,7 +86,8 @@ again at the next review.
 The workflow in `.github/workflows/ci.yml` runs on every push and once a week. It installs the
 newest Codex CLI, runs the tests and type-checks the app-server requests the plugin sends against
 the protocol types that CLI generates, so a breaking change in the CLI turns the weekly run red.
-Dependabot proposes updates for the two development dependencies and the workflow's actions.
+Dependabot proposes updates for the two development dependencies and the workflow's actions; an
+update whose pull request passes that workflow is merged by it.
 
 ### When upstream moves
 
