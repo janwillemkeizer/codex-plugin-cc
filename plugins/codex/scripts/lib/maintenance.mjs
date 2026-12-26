@@ -238,8 +238,6 @@ export function carryOutMaintenance(work, options) {
     return plain;
   }
 
-  let locked = false;
-  let lockPath = "";
   try {
     const statePath = options.statePath ?? resolveStatePath(env);
     const state = readState(statePath);
@@ -261,36 +259,35 @@ export function carryOutMaintenance(work, options) {
       return work.map(left);
     }
 
-    lockPath = `${statePath}.lock`;
-    locked = takeLock(lockPath, now);
-    if (!locked) {
+    const lockPath = `${statePath}.lock`;
+    if (!takeLock(lockPath, now)) {
       return work.map(left);
     }
 
-    const tools = { ...options, run: options.run ?? runShell };
-    const updates = { codexCli: updateCodexCli, plugin: updatePlugin };
-    let recorded = false;
-    const notices = work.map((item) => {
-      if (!item.command || failedEarlier(item)) {
-        return left(item);
+    try {
+      const tools = { ...options, run: options.run ?? runShell };
+      const updates = { codexCli: updateCodexCli, plugin: updatePlugin };
+      let recorded = false;
+      const notices = work.map((item) => {
+        if (!item.command || failedEarlier(item)) {
+          return left(item);
+        }
+        const outcome = updates[item.kind](item, tools);
+        if (outcome.failed) {
+          state.failed[item.kind] = item.available;
+          recorded = true;
+        }
+        return outcome.notice;
+      });
+      if (recorded) {
+        writeState(statePath, state);
       }
-      const outcome = updates[item.kind](item, tools);
-      if (outcome.failed) {
-        state.failed[item.kind] = item.available;
-        recorded = true;
-      }
-      return outcome.notice;
-    });
-    if (recorded) {
-      writeState(statePath, state);
-    }
-    return notices;
-  } catch {
-    return plain;
-  } finally {
-    if (locked) {
+      return notices;
+    } finally {
       fs.rmSync(lockPath, { recursive: true, force: true });
     }
+  } catch {
+    return plain;
   }
 }
 

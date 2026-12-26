@@ -562,6 +562,27 @@ test("the lock is released when an update command throws, and the review goes on
   assert.equal(fs.existsSync(lockPath), false);
 });
 
+test("a lock that cannot be released does not fail the review", () => {
+  const stateDir = makeTempDir();
+  try {
+    const { notices } = carryOut(
+      { codexCli: "0.180.0" },
+      {
+        statePath: path.join(stateDir, "maintenance.json"),
+        run: () => {
+          fs.chmodSync(stateDir, 0o555);
+          return { status: 0, signal: null };
+        }
+      }
+    );
+
+    assert.deepEqual(notices, [CLI_NOTICE]);
+    assert.equal(fs.existsSync(path.join(stateDir, "maintenance.json.lock")), true, "the release did fail");
+  } finally {
+    fs.chmodSync(stateDir, 0o755);
+  }
+});
+
 test("no lock is taken when only upstream moved or nothing is behind", () => {
   const statePath = path.join(makeTempDir(), "state", "maintenance.json");
 
