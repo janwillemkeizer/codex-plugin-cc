@@ -6,8 +6,12 @@ import { once } from "node:events";
 import { text as readText } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
+const TEMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "codex-plugin-test-"));
+process.on("exit", () => fs.rmSync(TEMP_ROOT, { recursive: true, force: true }));
+
+/** A folder of its own, removed when the test file ends. */
 export function makeTempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "codex-plugin-test-"));
+  return fs.mkdtempSync(path.join(TEMP_ROOT, "dir-"));
 }
 
 export function run(command, args, options = {}) {
