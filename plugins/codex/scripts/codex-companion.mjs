@@ -61,7 +61,7 @@ async function handleAdversarialReview(argv) {
   if (!codex.available) {
     throw new Error("Codex CLI is not installed or is missing its app-server. Install it with `npm install -g @openai/codex`.");
   }
-  ensureGitRepository(cwd);
+  const repoRoot = ensureGitRepository(cwd);
 
   const lookups = new AbortController();
   const maintenance = checkMaintenance({
@@ -70,7 +70,7 @@ async function handleAdversarialReview(argv) {
     signal: lookups.signal
   });
   const target = resolveReviewTarget(cwd, { base: options.base, scope: options.scope });
-  const context = collectReviewContext(cwd, target);
+  const context = collectReviewContext(repoRoot, target);
   const result = await runReviewTurn(context.repoRoot, {
     prompt: buildPrompt(context, focusText),
     model: options.model,

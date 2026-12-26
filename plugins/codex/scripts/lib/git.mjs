@@ -56,10 +56,6 @@ export function ensureGitRepository(cwd) {
   return result.stdout.trim();
 }
 
-function getRepoRoot(cwd) {
-  return gitChecked(cwd, ["rev-parse", "--show-toplevel"]).stdout.trim();
-}
-
 function detectDefaultBranch(cwd) {
   const symbolic = git(cwd, ["symbolic-ref", "refs/remotes/origin/HEAD"]);
   if (symbolic.status === 0) {
@@ -102,8 +98,6 @@ function getWorkingTreeState(cwd) {
 }
 
 export function resolveReviewTarget(cwd, options = {}) {
-  ensureGitRepository(cwd);
-
   const requestedScope = options.scope ?? "auto";
   const baseRef = options.base ?? null;
   const state = getWorkingTreeState(cwd);
@@ -251,8 +245,7 @@ function buildAdversarialCollectionGuidance(includeDiff) {
   return "The repository context below is a lightweight summary. Inspect the target diff yourself with read-only git commands before finalizing findings.";
 }
 
-export function collectReviewContext(cwd, target) {
-  const repoRoot = getRepoRoot(cwd);
+export function collectReviewContext(repoRoot, target) {
   const currentBranch = getCurrentBranch(repoRoot);
   let details;
   let includeDiff;
