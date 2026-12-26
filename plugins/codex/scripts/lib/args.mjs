@@ -17,7 +17,9 @@ export function parseArgs(argv, { valueOptions, booleanOptions, aliasMap }) {
 
     const dashes = token.startsWith("--") ? "--" : "-";
     // Only a long option takes its value inline.
-    const [rawKey, inlineValue] = dashes === "--" ? token.slice(2).split("=", 2) : [token.slice(1)];
+    const equals = dashes === "--" ? token.indexOf("=") : -1;
+    const rawKey = equals === -1 ? token.slice(dashes.length) : token.slice(2, equals);
+    const inlineValue = equals === -1 ? undefined : token.slice(equals + 1);
     const key = aliasMap[rawKey] ?? rawKey;
 
     if (booleanOptions.includes(key)) {

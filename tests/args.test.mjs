@@ -28,7 +28,7 @@ const CONFIG = { valueOptions: ["base", "cwd"], booleanOptions: ["json", "wait"]
 
 for (const [argv, options, positionals] of [
   [["--base", "main", "look", "--json", "here"], { base: "main", json: true }, ["look", "here"]],
-  [["--base=main", "-C", "dir"], { base: "main", cwd: "dir" }, []],
+  [["--base=a=b", "-C", "dir"], { base: "a=b", cwd: "dir" }, []],
   [["--json=false", "--wait=true"], { json: false, wait: true }, []],
   [["--base", "--json"], { base: "--json" }, []],
   [["--unknown", "-x", "-", "text"], {}, ["--unknown", "-x", "-", "text"]],
