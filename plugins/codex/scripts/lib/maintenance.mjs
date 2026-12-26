@@ -58,10 +58,9 @@ function isDue(state, intervalDays, now) {
 }
 
 async function fetchJsonWithTimeout(url, signal) {
-  const timeout = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
   const response = await fetch(url, {
     headers: { accept: "application/json", "user-agent": "codex-plugin-cc" },
-    signal: signal ? AbortSignal.any([timeout, signal]) : timeout
+    signal: AbortSignal.any([AbortSignal.timeout(LOOKUP_TIMEOUT_MS), signal])
   });
   if (!response.ok) {
     throw new Error(`${url} answered ${response.status}`);
@@ -218,7 +217,7 @@ function takeLock(lockPath, now) {
 export function carryOutMaintenance(work, options) {
   const env = options.env ?? process.env;
   const plain = work.map((item) => item.message);
-  if (env[SWITCH_ENV] === "notify") {
+  if (env[SWITCH_ENV] === "notify" || !work.some((item) => item.command)) {
     return plain;
   }
 
@@ -232,9 +231,6 @@ export function carryOutMaintenance(work, options) {
       }
       return item.message;
     };
-    if (!work.some((item) => item.command)) {
-      return work.map(left);
-    }
 
     const now = options.now ?? new Date();
     const config = loadConfig(env);
