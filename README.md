@@ -38,7 +38,8 @@ the process that was started.
 ## How it runs
 
 Each review starts a `codex app-server` of its own as a child process and stops it when the review
-ends. Nothing runs between reviews and nothing is stored: no broker, no background jobs, no hooks.
+ends. Nothing runs between reviews: no broker, no background jobs, no hooks. No review is stored; the
+maintenance check below keeps its last answers in `~/.cache/codex-plugin-cc/maintenance.json`.
 
 The review prompt is `plugins/codex/prompts/adversarial-review.md`; the shape of the answer is
 `plugins/codex/schemas/review-output.schema.json`.
@@ -84,9 +85,10 @@ ends on a usage limit runs none.
 `CODEX_PLUGIN_MAINTENANCE=off` switches the check off. A source that cannot be reached is read
 again at the next review.
 
-The workflow in `.github/workflows/ci.yml` runs on every push and once a week. It installs the
-newest Codex CLI, runs the tests and type-checks the app-server requests the plugin sends against
-the protocol types that CLI generates, so a breaking change in the CLI turns the weekly run red.
+The workflow in `.github/workflows/ci.yml` runs on every push to `main`, on every pull request and
+once a week. It installs the newest Codex CLI, runs the tests and type-checks the app-server requests
+the plugin sends against the protocol types that CLI generates, so a breaking change in the CLI turns
+the weekly run red.
 Dependabot proposes updates for the two development dependencies and the workflow's actions; an
 update whose pull request passes that workflow is merged by it.
 
