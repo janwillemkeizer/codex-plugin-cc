@@ -18,6 +18,11 @@ function makeRepoWithChange(behavior) {
   return { repo, binDir, env: buildEnv(binDir) };
 }
 
+// What the stand-in for Codex recorded.
+function fakeState(binDir) {
+  return JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+}
+
 test("adversarial review renders the structured findings", () => {
   const { repo, env } = makeRepoWithChange();
 
@@ -95,7 +100,7 @@ test("adversarial review accepts its arguments as one quoted string", () => {
   const result = run("node", [SCRIPT, "adversarial-review", "--base main check the retry design"], { cwd: repo, env });
 
   assert.equal(result.status, 0, result.stderr);
-  const state = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  const state = fakeState(binDir);
   assert.match(state.lastTurnStart.prompt, /User focus: check the retry design/);
   assert.match(state.lastTurnStart.prompt, /branch diff against main/i);
 });
@@ -109,7 +114,7 @@ test("adversarial review passes the focus text and the model to Codex", () => {
   });
 
   assert.equal(result.status, 0, result.stderr);
-  const state = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  const state = fakeState(binDir);
   assert.match(state.lastTurnStart.prompt, /User focus: look for race conditions/);
   assert.equal(state.lastTurnStart.model, "gpt-test");
 });
@@ -129,7 +134,7 @@ test("adversarial review asks Codex to inspect larger diffs itself", () => {
   const result = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env: buildEnv(binDir) });
 
   assert.equal(result.status, 0, result.stderr);
-  const state = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  const state = fakeState(binDir);
   assert.match(state.lastTurnStart.prompt, /lightweight summary/i);
   assert.match(state.lastTurnStart.prompt, /read-only git commands/i);
   assert.doesNotMatch(state.lastTurnStart.prompt, /PROMPT_SELF_COLLECT_[ABC]/);
@@ -221,10 +226,6 @@ test("adversarial review exits 1 with Codex's error when the turn fails", () => 
   assert.match(plain.stderr, /\[codex\] Codex error: stream disconnected/);
   assert.match(plain.stderr, /\[codex\] Turn failed\./);
 });
-
-function fakeState(binDir) {
-  return JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
-}
 
 test("a review returns at once when Codex has no usage left, without starting a thread", () => {
   const { repo, binDir, env } = makeRepoWithChange("usage-exhausted");
