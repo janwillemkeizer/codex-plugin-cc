@@ -42,10 +42,7 @@ function textOr(value, fallback) {
 function normalizeReviewFinding(finding, index) {
   const source = finding && typeof finding === "object" && !Array.isArray(finding) ? finding : {};
   const lineStart = Number.isInteger(source.line_start) && source.line_start > 0 ? source.line_start : null;
-  const lineEnd =
-    Number.isInteger(source.line_end) && source.line_end > 0 && (!lineStart || source.line_end >= lineStart)
-      ? source.line_end
-      : lineStart;
+  const lineEnd = Number.isInteger(source.line_end) && source.line_end >= lineStart ? source.line_end : lineStart;
 
   return {
     severity: textOr(source.severity, "low"),
