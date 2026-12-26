@@ -239,3 +239,28 @@ test("a user who has git always write colours sends none of them to Codex", () =
   assert.match(workingTree.content, /\n\+console\.log\('v3'\);/);
   assert.ok(!`${branch.content}${workingTree.content}`.includes("\u001b"));
 });
+
+test("a branch too large to send along comes with the command for its diff, also when the base has moved on", () => {
+  const cwd = makeGitRepo({ "a.js": "1\n", "b.js": "1\n", "c.js": "1\n" });
+  const forkPoint = run("git", ["rev-parse", "HEAD"], { cwd }).stdout.trim();
+  run("git", ["checkout", "-q", "-b", "feature"], { cwd });
+  commitFiles(cwd, { "a.js": "2\n", "b.js": "2\n", "c.js": "2\n" }, "change");
+  run("git", ["checkout", "-q", "main"], { cwd });
+  commitFiles(cwd, { "later.js": "1\n" }, "later on main");
+  run("git", ["checkout", "-q", "feature"], { cwd });
+
+  const { collectionGuidance } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+
+  assert.ok(collectionGuidance.includes(`\`git diff ${forkPoint}..HEAD\``), collectionGuidance);
+});
+
+test("a working tree too large to send along comes with the commands for both of its diffs", () => {
+  const cwd = makeGitRepo({ "a.js": "1\n", "b.js": "1\n", "c.js": "1\n" });
+  for (const name of ["a.js", "b.js", "c.js"]) {
+    fs.writeFileSync(path.join(cwd, name), "2\n");
+  }
+
+  const { collectionGuidance } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+
+  assert.ok(collectionGuidance.includes("`git diff --cached` and `git diff`"), collectionGuidance);
+});

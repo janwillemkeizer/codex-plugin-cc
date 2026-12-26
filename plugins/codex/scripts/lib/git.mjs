@@ -188,21 +188,24 @@ function collectBranchContext(cwd, { baseRef, currentBranch, mergeBase, commitRa
   };
 }
 
-function buildCollectionGuidance(diffs) {
+// The commands name the exact change: Codex cannot tell from the label which commit the branch started from.
+function buildCollectionGuidance(diffs, diffCommands) {
   return diffs
     ? "Use the repository context below as primary evidence."
-    : "The repository context below is a lightweight summary. Inspect the target diff yourself with read-only git commands before finalizing findings.";
+    : `The repository context below is a lightweight summary. The target diff is the output of ${diffCommands}. Inspect it yourself with read-only git commands before finalizing findings.`;
 }
 
 export function collectReviewContext(repoRoot, target) {
   const currentBranch = getCurrentBranch(repoRoot);
   let details;
   let diffs;
+  let diffCommands;
 
   if (target.mode === "working-tree") {
     const state = getWorkingTreeState(repoRoot);
     const changedFiles = [...new Set([...state.staged, ...state.unstaged, ...state.untracked])].sort();
     diffs = readInlineDiffs(repoRoot, changedFiles, [["--cached"], []]);
+    diffCommands = "`git diff --cached` and `git diff`";
     details = collectWorkingTreeContext(repoRoot, state, changedFiles, diffs);
   } else {
     const { baseRef } = target;
@@ -210,12 +213,13 @@ export function collectReviewContext(repoRoot, target) {
     const commitRange = `${mergeBase}..HEAD`;
     const changedFiles = gitPaths(repoRoot, ["diff", "--name-only", commitRange]);
     diffs = readInlineDiffs(repoRoot, changedFiles, [[commitRange]]);
+    diffCommands = `\`git diff ${commitRange}\``;
     details = collectBranchContext(repoRoot, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs });
   }
 
   return {
     branch: currentBranch,
-    collectionGuidance: buildCollectionGuidance(diffs),
+    collectionGuidance: buildCollectionGuidance(diffs, diffCommands),
     ...details
   };
 }
