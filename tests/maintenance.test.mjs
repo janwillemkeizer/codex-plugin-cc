@@ -404,6 +404,8 @@ test("a review that succeeds waits for maintenance sources that answer after it"
 });
 
 const BEHIND = { codexCli: "0.180.0", plugin: "2.5.0", upstreamSha: NEWER_SHA };
+const CLI_BUSY = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Another review is running the updates.";
+const PLUGIN_BUSY = "This plugin is 2.0.0 and 2.5.0 is published. Another review is running the updates.";
 const CLI_NOTICE = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli";
 const PLUGIN_NOTICE = "This plugin is 2.0.0 and 2.5.0 is published. Update: update-plugin";
 const UPSTREAM_NOTICE =
@@ -517,7 +519,7 @@ test("nothing is run while another review holds the lock, and that lock is left 
   const { notices, commands } = carryOut(BEHIND, { statePath });
 
   assert.deepEqual(commands, []);
-  assert.deepEqual(notices, [CLI_NOTICE, PLUGIN_NOTICE, UPSTREAM_NOTICE]);
+  assert.deepEqual(notices, [CLI_BUSY, PLUGIN_BUSY, UPSTREAM_NOTICE]);
   assert.equal(fs.existsSync(`${statePath}.lock`), true);
 });
 
@@ -814,7 +816,7 @@ test("a review that runs no update still says which update failed earlier", () =
   assert.deepEqual(late.commands, []);
   assert.deepEqual(late.notices, [CLI_FAILED_EARLIER, PLUGIN_NOTICE]);
   assert.deepEqual(besideAnotherReview.commands, []);
-  assert.deepEqual(besideAnotherReview.notices, [CLI_FAILED_EARLIER, PLUGIN_NOTICE]);
+  assert.deepEqual(besideAnotherReview.notices, [CLI_FAILED_EARLIER, PLUGIN_BUSY]);
 });
 
 test("a review that took longer than the window runs no update and names the command", async (t) => {

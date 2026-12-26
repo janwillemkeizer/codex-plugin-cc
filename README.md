@@ -77,7 +77,8 @@ machine runs once per seven days and not at every review.
 An update starts only within `updateWithinSeconds` (300) after the review started. A review that
 took longer names the command and leaves the update to the next review, so the caller's time limit
 for the review is not spent on an install. An update gets 120 seconds; one that runs out of time is
-stopped together with the programs it started. One review at a time runs updates; a review that
+stopped together with the programs it started. One review at a time runs updates, also over several
+repositories: one that ends in the meantime says that another review is running them. A review that
 ends on a usage limit runs none.
 
 `plugins/codex/maintenance.json` holds the sources, the commands, the interval and

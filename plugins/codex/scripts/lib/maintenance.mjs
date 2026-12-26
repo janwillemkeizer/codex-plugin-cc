@@ -212,8 +212,9 @@ function takeLock(lockPath, now) {
 /**
  * Carries out the work that has a command and returns one notice per item: what was done, what
  * failed, or what is left for a reader. It runs nothing and names the commands with
- * CODEX_PLUGIN_MAINTENANCE=notify, while another review holds the lock, and when the review
- * started longer ago than `updateWithinSeconds`: the caller's time for the review is spent then.
+ * CODEX_PLUGIN_MAINTENANCE=notify, and when the review started longer ago than
+ * `updateWithinSeconds`: the caller's time for the review is spent then. While another review holds
+ * the lock it runs nothing either, and says so.
  * An update that failed is run again only after the next complete lookup. It never throws.
  *
  * @param {ReturnType<typeof findWork>} work
@@ -241,8 +242,14 @@ export function carryOutMaintenance(work, options) {
     const config = loadConfig(env);
     const outOfTime = options.reviewStartedAt && now - options.reviewStartedAt > config.updateWithinSeconds * 1000;
     const lockPath = `${statePath}.lock`;
-    if (outOfTime || !takeLock(lockPath, now)) {
+    if (outOfTime) {
       return work.map(left);
+    }
+    if (!takeLock(lockPath, now)) {
+      // Naming the command here invites a reader to run it next to the install that is going on.
+      return work.map((item) =>
+        item.command && !failedEarlier(item) ? `${item.state} Another review is running the updates.` : left(item)
+      );
     }
 
     try {
