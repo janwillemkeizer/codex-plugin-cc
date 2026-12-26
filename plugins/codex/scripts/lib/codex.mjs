@@ -384,20 +384,8 @@ async function readUsageLimit(client) {
 }
 
 export function getCodexAvailability(cwd) {
-  const versionStatus = binaryAvailable("codex", ["--version"], { cwd });
-  if (!versionStatus.available) {
-    return versionStatus;
-  }
-
-  const appServerStatus = binaryAvailable("codex", ["app-server", "--help"], { cwd });
-  if (!appServerStatus.available) {
-    return {
-      available: false,
-      detail: `${versionStatus.detail}; app-server unavailable: ${appServerStatus.detail}`
-    };
-  }
-
-  return versionStatus;
+  const { available, detail } = binaryAvailable("codex", ["--version"], { cwd });
+  return { available: available && binaryAvailable("codex", ["app-server", "--help"], { cwd }).available, detail };
 }
 
 /**
