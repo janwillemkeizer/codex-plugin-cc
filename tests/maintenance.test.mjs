@@ -212,16 +212,33 @@ test("a source that fails at a later check keeps the answer it gave before", asy
   assert.deepEqual(nextWeek, first);
 });
 
-test("an answer without the expected field counts as a failed source", async () => {
-  const notices = await check({
-    fetchJson: fakeFetch({
-      "/codex": { name: "@openai/codex" },
-      "/plugin": { version: 3 },
-      "/upstream": { sha: "not-a-sha" }
-    })
-  });
+for (const [source, answer] of [
+  ["/codex", { name: "@openai/codex" }],
+  ["/codex", { version: "latest" }],
+  ["/plugin", { version: 3 }],
+  ["/upstream", { sha: "not-a-sha" }]
+]) {
+  test(`${source} counts as a failed source when it answers ${JSON.stringify(answer)}`, async () => {
+    const statePath = newStatePath();
 
-  assert.deepEqual(notices, []);
+    const notices = await check({ statePath, fetchJson: fakeFetch({ ...UP_TO_DATE, [source]: answer }) });
+
+    assert.deepEqual(notices, []);
+    assert.equal(JSON.parse(fs.readFileSync(statePath, "utf8")).checkedAt, null);
+  });
+}
+
+test("a source that answers with an error status counts as failed, whatever it sends along", async (t) => {
+  const { base } = await serve(t, (request, response) => {
+    response.statusCode = 503;
+    response.end(JSON.stringify(NEWER_CLI[request.url]));
+  });
+  const { repo, env } = makeReviewSetup(base);
+
+  const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).maintenance, []);
 });
 
 test("an unreadable installed Codex version gives no Codex notice", async () => {
@@ -705,15 +722,21 @@ test("a failed update of one item does not hold back the other, and a newer vers
   assert.deepEqual(newerVersion.notices, ["Codex CLI updated from 0.177.4 to 0.181.0."]);
 });
 
-test("an update that succeeded leaves no failure behind, and the stored lookup stays as it was", () => {
-  const statePath = newStatePath();
-  const stored = { checkedAt: "2026-12-26T12:00:00.000Z", remote: { codexCli: "0.180.0", plugin: "2.0.0", upstreamSha: REVIEWED_SHA } };
-  fs.writeFileSync(statePath, JSON.stringify(stored));
+for (const [title, remote, overrides] of [
+  ["an update that succeeded", { codexCli: "0.180.0" }, {}],
+  ["a Codex CLI that another review updated", { codexCli: "0.180.0" }, { before: "codex-cli 0.180.0" }],
+  ["a plugin version that is installed already", { plugin: "2.5.0" }, { pluginInstalled: () => true }]
+]) {
+  test(`${title} leaves no failure behind, and the stored lookup stays as it was`, () => {
+    const statePath = newStatePath();
+    const stored = { checkedAt: "2026-12-26T12:00:00.000Z", remote: { codexCli: "0.180.0", plugin: "2.0.0", upstreamSha: REVIEWED_SHA } };
+    fs.writeFileSync(statePath, JSON.stringify(stored));
 
-  carryOut({ codexCli: "0.180.0" }, { statePath });
+    carryOut(remote, { statePath, ...overrides });
 
-  assert.deepEqual(JSON.parse(fs.readFileSync(statePath, "utf8")), stored);
-});
+    assert.deepEqual(JSON.parse(fs.readFileSync(statePath, "utf8")), stored);
+  });
+}
 
 test("the next lookup forgets a failed update, so it is tried again", async () => {
   const statePath = newStatePath();
