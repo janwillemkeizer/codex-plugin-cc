@@ -21,6 +21,7 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = path.join(ROOT, "plugins", "codex", "scripts", "codex-companion.mjs");
 const DAY_MS = 24 * 60 * 60 * 1000;
+const NOW = new Date("2026-12-26T12:00:00Z");
 const REVIEWED_SHA = `aaaaaaa${"1".repeat(33)}`;
 const NEWER_SHA = `bbbbbbb${"2".repeat(33)}`;
 
@@ -42,6 +43,8 @@ const UP_TO_DATE = {
   "https://upstream.test/commit": { sha: REVIEWED_SHA }
 };
 
+const NEWER_CLI = { ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } };
+
 // A source without an answer fails.
 function fakeFetch(answers, calls = []) {
   return async (url) => {
@@ -54,6 +57,14 @@ function fakeFetch(answers, calls = []) {
   };
 }
 
+function later(milliseconds) {
+  return new Date(NOW.getTime() + milliseconds);
+}
+
+function newStatePath() {
+  return path.join(makeTempDir(), "maintenance.json");
+}
+
 async function check(overrides = {}) {
   const work = await checkMaintenance({
     env: {},
@@ -61,7 +72,7 @@ async function check(overrides = {}) {
     statePath: path.join(makeTempDir(), "state", "maintenance.json"),
     codexVersionText: "codex-cli 0.177.4",
     pluginVersion: "2.0.0",
-    now: new Date("2026-12-26T12:00:00Z"),
+    now: NOW,
     fetchJson: fakeFetch(UP_TO_DATE),
     ...overrides
   });
@@ -107,7 +118,7 @@ test("no notice when everything is up to date", async () => {
 
 test("a newer Codex CLI gives a notice with both versions and the update command", async () => {
   const notices = await check({
-    fetchJson: fakeFetch({ ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } })
+    fetchJson: fakeFetch(NEWER_CLI)
   });
 
   assert.deepEqual(notices, [
@@ -154,18 +165,17 @@ test("all three notices come in a fixed order", async () => {
 });
 
 test("the sources are read once per interval, and the notice stays until the installed version catches up", async () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const statePath = newStatePath();
   const calls = [];
-  const fetchJson = fakeFetch({ ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } }, calls);
-  const start = new Date("2026-12-26T12:00:00Z");
+  const fetchJson = fakeFetch(NEWER_CLI, calls);
 
-  const first = await check({ statePath, fetchJson, now: start });
-  const nextDay = await check({ statePath, fetchJson, now: new Date(start.getTime() + DAY_MS) });
+  const first = await check({ statePath, fetchJson, now: NOW });
+  const nextDay = await check({ statePath, fetchJson, now: later(DAY_MS) });
   const afterUpdate = await check({
     statePath,
     fetchJson,
     codexVersionText: "codex-cli 0.180.0",
-    now: new Date(start.getTime() + 2 * DAY_MS)
+    now: later(2 * DAY_MS)
   });
 
   assert.equal(first.length, 1);
@@ -175,36 +185,34 @@ test("the sources are read once per interval, and the notice stays until the ins
 });
 
 test("the sources are read again once the interval has passed", async () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const statePath = newStatePath();
   const calls = [];
   const fetchJson = fakeFetch(UP_TO_DATE, calls);
-  const start = new Date("2026-12-26T12:00:00Z");
 
-  await check({ statePath, fetchJson, now: start });
-  await check({ statePath, fetchJson, now: new Date(start.getTime() + 7 * DAY_MS - 1000) });
+  await check({ statePath, fetchJson, now: NOW });
+  await check({ statePath, fetchJson, now: later(7 * DAY_MS - 1000) });
   assert.equal(calls.length, 3, "one second before the interval ends nothing is read");
 
-  await check({ statePath, fetchJson, now: new Date(start.getTime() + 7 * DAY_MS) });
+  await check({ statePath, fetchJson, now: later(7 * DAY_MS) });
   assert.equal(calls.length, 6, "at the interval the sources are read again");
 });
 
 test("a source that fails is read again at the next review, and the others keep their answer", async () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const statePath = newStatePath();
   const calls = [];
   const answers = {
     ...UP_TO_DATE,
     "https://registry.test/codex": undefined,
     "https://fork.test/plugin.json": { version: "2.1.0" }
   };
-  const start = new Date("2026-12-26T12:00:00Z");
 
-  const first = await check({ statePath, fetchJson: fakeFetch(answers, calls), now: start });
+  const first = await check({ statePath, fetchJson: fakeFetch(answers, calls), now: NOW });
   assert.deepEqual(first, ["This plugin is 2.0.0 and 2.1.0 is published. Update: update-plugin"]);
 
   const second = await check({
     statePath,
     fetchJson: fakeFetch({ ...answers, "https://registry.test/codex": { version: "0.180.0" } }, calls),
-    now: new Date(start.getTime() + 60 * 1000)
+    now: later(60 * 1000)
   });
   assert.equal(second.length, 2);
   assert.match(second[0], /^Codex CLI 0\.177\.4 is installed and 0\.180\.0 is available/);
@@ -212,19 +220,17 @@ test("a source that fails is read again at the next review, and the others keep 
 });
 
 test("a source that fails at a later check keeps the answer it gave before", async () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
-  const answers = { ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } };
-  const start = new Date("2026-12-26T12:00:00Z");
-  const first = await check({ statePath, fetchJson: fakeFetch(answers), now: start });
+  const statePath = newStatePath();
+  const first = await check({ statePath, fetchJson: fakeFetch(NEWER_CLI), now: NOW });
 
-  const later = await check({
+  const nextWeek = await check({
     statePath,
-    fetchJson: fakeFetch({ ...answers, "https://registry.test/codex": undefined }),
-    now: new Date(start.getTime() + 8 * DAY_MS)
+    fetchJson: fakeFetch({ ...NEWER_CLI, "https://registry.test/codex": undefined }),
+    now: later(8 * DAY_MS)
   });
 
   assert.equal(first.length, 1);
-  assert.deepEqual(later, first);
+  assert.deepEqual(nextWeek, first);
 });
 
 test("an answer without the expected field counts as a failed source", async () => {
@@ -242,7 +248,7 @@ test("an answer without the expected field counts as a failed source", async () 
 test("an unreadable installed Codex version gives no Codex notice", async () => {
   const notices = await check({
     codexVersionText: "codex-cli test",
-    fetchJson: fakeFetch({ ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } })
+    fetchJson: fakeFetch(NEWER_CLI)
   });
 
   assert.deepEqual(notices, []);
@@ -252,7 +258,7 @@ test("the check is off with CODEX_PLUGIN_MAINTENANCE=off and reads nothing", asy
   const calls = [];
   const notices = await check({
     env: { CODEX_PLUGIN_MAINTENANCE: "off" },
-    fetchJson: fakeFetch({ ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } }, calls)
+    fetchJson: fakeFetch(NEWER_CLI, calls)
   });
 
   assert.deepEqual(notices, []);
@@ -260,12 +266,12 @@ test("the check is off with CODEX_PLUGIN_MAINTENANCE=off and reads nothing", asy
 });
 
 test("a broken state file is replaced, not fatal", async () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const statePath = newStatePath();
   fs.writeFileSync(statePath, "{not json");
 
   const notices = await check({
     statePath,
-    fetchJson: fakeFetch({ ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } })
+    fetchJson: fakeFetch(NEWER_CLI)
   });
 
   assert.equal(notices.length, 1);
@@ -398,9 +404,13 @@ const PLUGIN_NOTICE = "This plugin is 2.0.0 and 2.5.0 is published. Update: upda
 const UPSTREAM_NOTICE =
   "openai/codex-plugin-cc moved from aaaaaaa (the commit this fork last reviewed) to bbbbbbb. Carry out \"When upstream moves\" from this fork's README.";
 
+function failingUpdate() {
+  return { status: 1, signal: null };
+}
+
 function carryOut(remote, overrides = {}) {
   const commands = [];
-  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const statePath = newStatePath();
   const notices = carryOutMaintenance(
     findWork({ config: CONFIG, remote, codexVersionText: "codex-cli 0.177.4", pluginVersion: "2.0.0" }),
     {
@@ -495,7 +505,7 @@ test("with CODEX_PLUGIN_MAINTENANCE=notify nothing is run and the notices name t
 });
 
 test("nothing is run while another review holds the lock, and that lock is left alone", () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const statePath = newStatePath();
   fs.mkdirSync(`${statePath}.lock`);
 
   const { notices, commands } = carryOut(BEHIND, { statePath });
@@ -506,26 +516,24 @@ test("nothing is run while another review holds the lock, and that lock is left 
 });
 
 test("a lock older than ten minutes is taken over", () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const statePath = newStatePath();
   fs.mkdirSync(`${statePath}.lock`);
-  const now = new Date("2026-12-26T12:00:00Z");
-  const elevenMinutesAgo = new Date(now.getTime() - 11 * 60 * 1000);
+  const elevenMinutesAgo = later(-11 * 60 * 1000);
   fs.utimesSync(`${statePath}.lock`, elevenMinutesAgo, elevenMinutesAgo);
 
-  const { commands } = carryOut({ codexCli: "0.180.0" }, { statePath, now });
+  const { commands } = carryOut({ codexCli: "0.180.0" }, { statePath, now: NOW });
 
   assert.deepEqual(commands, ["update-codex-cli"]);
   assert.equal(fs.existsSync(`${statePath}.lock`), false);
 });
 
 test("a lock of nine minutes old is still another review's", () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const statePath = newStatePath();
   fs.mkdirSync(`${statePath}.lock`);
-  const now = new Date("2026-12-26T12:00:00Z");
-  const nineMinutesAgo = new Date(now.getTime() - 9 * 60 * 1000);
+  const nineMinutesAgo = later(-9 * 60 * 1000);
   fs.utimesSync(`${statePath}.lock`, nineMinutesAgo, nineMinutesAgo);
 
-  const { commands } = carryOut({ codexCli: "0.180.0" }, { statePath, now });
+  const { commands } = carryOut({ codexCli: "0.180.0" }, { statePath, now: NOW });
 
   assert.deepEqual(commands, []);
 });
@@ -690,8 +698,8 @@ const PLUGIN_FAILED_EARLIER =
   "This plugin is 2.0.0 and 2.5.0 is published. The update failed at an earlier review and is tried again after the next lookup: update-plugin";
 
 test("an update that failed is not run again at the next review", () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
-  const failing = { statePath, run: () => ({ status: 1, signal: null }) };
+  const statePath = newStatePath();
+  const failing = { statePath, run: failingUpdate };
   const first = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, failing);
 
   const second = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { statePath });
@@ -702,7 +710,7 @@ test("an update that failed is not run again at the next review", () => {
 });
 
 test("an update that left the old version installed is not run again at the next review", () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const statePath = newStatePath();
   carryOut({ codexCli: "0.180.0" }, { statePath, readCodexVersion: () => "codex-cli 0.177.4" });
 
   const second = carryOut({ codexCli: "0.180.0" }, { statePath });
@@ -712,8 +720,8 @@ test("an update that left the old version installed is not run again at the next
 });
 
 test("a failed update of one item does not hold back the other, and a newer version is tried at once", () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
-  carryOut({ codexCli: "0.180.0" }, { statePath, run: () => ({ status: 1, signal: null }) });
+  const statePath = newStatePath();
+  carryOut({ codexCli: "0.180.0" }, { statePath, run: failingUpdate });
 
   const otherItem = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { statePath });
   const newerVersion = carryOut({ codexCli: "0.181.0" }, { statePath, readCodexVersion: () => "codex-cli 0.181.0" });
@@ -724,7 +732,7 @@ test("a failed update of one item does not hold back the other, and a newer vers
 });
 
 test("an update that succeeded leaves no failure behind, and the stored lookup stays as it was", () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const statePath = newStatePath();
   const stored = { checkedAt: "2026-12-26T12:00:00.000Z", remote: { codexCli: "0.180.0", plugin: "2.0.0", upstreamSha: REVIEWED_SHA } };
   fs.writeFileSync(statePath, JSON.stringify(stored));
 
@@ -734,14 +742,12 @@ test("an update that succeeded leaves no failure behind, and the stored lookup s
 });
 
 test("the next lookup forgets a failed update, so it is tried again", async () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
-  const start = new Date("2026-12-26T12:00:00Z");
-  const answers = { ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } };
-  await check({ statePath, fetchJson: fakeFetch(answers), now: start });
-  carryOut({ codexCli: "0.180.0" }, { statePath, run: () => ({ status: 1, signal: null }) });
+  const statePath = newStatePath();
+  await check({ statePath, fetchJson: fakeFetch(NEWER_CLI), now: NOW });
+  carryOut({ codexCli: "0.180.0" }, { statePath, run: failingUpdate });
   const beforeLookup = carryOut({ codexCli: "0.180.0" }, { statePath });
 
-  await check({ statePath, fetchJson: fakeFetch(answers), now: new Date(start.getTime() + 8 * DAY_MS) });
+  await check({ statePath, fetchJson: fakeFetch(NEWER_CLI), now: later(8 * DAY_MS) });
   const afterLookup = carryOut({ codexCli: "0.180.0" }, { statePath });
 
   assert.deepEqual(beforeLookup.commands, []);
@@ -749,16 +755,14 @@ test("the next lookup forgets a failed update, so it is tried again", async () =
 });
 
 test("a lookup that misses a source keeps a failed update from running again", async () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
-  const start = new Date("2026-12-26T12:00:00Z");
-  const answers = { ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } };
-  await check({ statePath, fetchJson: fakeFetch(answers), now: start });
-  carryOut({ codexCli: "0.180.0" }, { statePath, run: () => ({ status: 1, signal: null }) });
+  const statePath = newStatePath();
+  await check({ statePath, fetchJson: fakeFetch(NEWER_CLI), now: NOW });
+  carryOut({ codexCli: "0.180.0" }, { statePath, run: failingUpdate });
 
   await check({
     statePath,
-    fetchJson: fakeFetch({ ...answers, "https://registry.test/codex": undefined }),
-    now: new Date(start.getTime() + 8 * DAY_MS)
+    fetchJson: fakeFetch({ ...NEWER_CLI, "https://registry.test/codex": undefined }),
+    now: later(8 * DAY_MS)
   });
   const afterLookup = carryOut({ codexCli: "0.180.0" }, { statePath });
 
@@ -766,9 +770,8 @@ test("a lookup that misses a source keeps a failed update from running again", a
 });
 
 test("updates start only within the window after the review started", () => {
-  const now = new Date("2026-12-26T12:10:00Z");
-  const late = carryOut(BEHIND, { now, reviewStartedAt: new Date(now.getTime() - 301 * 1000) });
-  const inTime = carryOut(BEHIND, { now, reviewStartedAt: new Date(now.getTime() - 299 * 1000) });
+  const late = carryOut(BEHIND, { now: NOW, reviewStartedAt: later(-301 * 1000) });
+  const inTime = carryOut(BEHIND, { now: NOW, reviewStartedAt: later(-299 * 1000) });
 
   assert.deepEqual(late.commands, []);
   assert.deepEqual(late.notices, [CLI_NOTICE, PLUGIN_NOTICE, UPSTREAM_NOTICE]);
@@ -777,11 +780,10 @@ test("updates start only within the window after the review started", () => {
 });
 
 test("a review that runs no update still says which update failed earlier", () => {
-  const statePath = path.join(makeTempDir(), "maintenance.json");
-  const now = new Date("2026-12-26T12:10:00Z");
-  carryOut({ codexCli: "0.180.0" }, { statePath, run: () => ({ status: 1, signal: null }) });
+  const statePath = newStatePath();
+  carryOut({ codexCli: "0.180.0" }, { statePath, run: failingUpdate });
 
-  const late = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { statePath, now, reviewStartedAt: new Date(now.getTime() - 301 * 1000) });
+  const late = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { statePath, now: NOW, reviewStartedAt: later(-301 * 1000) });
   fs.mkdirSync(`${statePath}.lock`);
   const besideAnotherReview = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { statePath });
 
