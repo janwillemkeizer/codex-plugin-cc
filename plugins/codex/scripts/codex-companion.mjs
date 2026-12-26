@@ -50,7 +50,7 @@ async function handleAdversarialReview(argv) {
     booleanOptions: ["json", "wait", "background"],
     aliasMap: { C: "cwd", m: "model" }
   });
-  const cwd = options.cwd ? path.resolve(process.cwd(), options.cwd) : process.cwd();
+  const cwd = path.resolve(options.cwd ?? "");
   const focusText = positionals.join(" ").trim();
 
   const codex = getCodexAvailability(cwd);
@@ -136,9 +136,7 @@ async function handleAdversarialReview(argv) {
     process.stdout.write(renderMaintenance(readNotices()));
   }
 
-  if (result.status !== 0) {
-    process.exitCode = result.status;
-  }
+  process.exitCode = result.status;
 }
 
 async function main() {
