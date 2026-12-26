@@ -3,18 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 
-export function makeTempDir(prefix = "codex-plugin-test-") {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+export function makeTempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "codex-plugin-test-"));
 }
 
 export function run(command, args, options = {}) {
-  return spawnSync(command, args, {
-    cwd: options.cwd,
-    env: options.env,
-    encoding: "utf8",
-    input: options.input,
-    timeout: options.timeout
-  });
+  return spawnSync(command, args, { ...options, encoding: "utf8" });
 }
 
 export function initGitRepo(cwd) {
