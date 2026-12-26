@@ -155,9 +155,81 @@ test("adversarial review reports progress on stderr, and not with --json", () =>
   const plain = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
   const json = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
 
-  assert.match(plain.stderr, /\[codex\] Starting Codex review thread\./);
-  assert.match(plain.stderr, /\[codex\] Turn completed\./);
+  assert.equal(
+    plain.stderr,
+    "[codex] Starting Codex review thread.\n[codex] Thread ready (thr_1).\n[codex] Turn started (turn_1).\n[codex] Turn completed.\n"
+  );
   assert.equal(json.stderr, "");
+});
+
+for (const [subject, behavior, lines] of [
+  [
+    "each tool Codex uses",
+    "uses-tools",
+    [
+      "Running command: git diff --stat",
+      `Command failed: ${"x".repeat(93)}... (exit 0)`,
+      `Command declined: ${"y".repeat(96)} (exit ?)`,
+      "Calling docs/search.",
+      "Tool docs/search completed.",
+      "Running tool: look.",
+      "Tool look completed.",
+      "Searching: node epipe",
+      "Turn completed."
+    ]
+  ],
+  [
+    "a subagent by its name",
+    "with-subagent",
+    [
+      "Starting subagent design-challenger via collaboration tool: wait.",
+      "Turn started (turn_2).",
+      "Subagent design-challenger completed.",
+      "Turn completed."
+    ]
+  ],
+  [
+    "that the end of the turn is inferred",
+    "with-subagent-no-main-turn-completed",
+    [
+      "Starting subagent design-challenger via collaboration tool: wait.",
+      "Turn started (turn_2).",
+      "Subagent design-challenger completed.",
+      "Turn completion inferred after the main thread finished and subagent work drained."
+    ]
+  ]
+]) {
+  test(`the progress names ${subject}`, () => {
+    const { repo, env } = makeRepoWithChange(behavior);
+
+    const { stderr } = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+
+    const [, afterStart] = stderr.split("[codex] Turn started (turn_1).\n");
+    assert.deepEqual(afterStart.trimEnd().split("\n"), lines.map((line) => `[codex] ${line}`));
+  });
+}
+
+test("Codex may only read, asks for no permission and keeps no record of the review", () => {
+  const { repo, binDir, env } = makeRepoWithChange();
+
+  run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.deepEqual(fakeState(binDir).lastThreadStart, {
+    cwd: fs.realpathSync(repo),
+    model: null,
+    approvalPolicy: "never",
+    sandbox: "read-only",
+    serviceName: "claude_code_codex_plugin",
+    ephemeral: true
+  });
+});
+
+test("what Codex writes to stderr is in the payload, without its warning about the PATH", () => {
+  const { repo, env } = makeRepoWithChange("uses-tools");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.equal(JSON.parse(result.stdout).codex.stderr, "A note of Codex.");
 });
 
 test("adversarial review fails outside a git repository", () => {
@@ -313,6 +385,8 @@ for (const [title, behavior] of [
   ["adversarial review completes when Codex uses a subagent", "with-subagent"],
   ["adversarial review completes when a subagent ends after the final answer", "with-late-subagent-message"],
   ["adversarial review completes when only the subagent's turn is reported as completed", "with-subagent-no-main-turn-completed"],
+  ["adversarial review waits for a subagent that is slower than the main thread", "with-slow-subagent"],
+  ["messages of another thread or an earlier turn are not taken for the review", "beside-another-turn"],
   ["an error Codex retries does not end the review", "retried-error"],
   ["an error on a subagent's thread does not end the review", "subagent-error"]
 ]) {

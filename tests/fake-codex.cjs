@@ -7,9 +7,9 @@ const readline = require("node:readline");
 
 const STATE_PATH = path.join(__dirname, "fake-codex-state.json");
 const BEHAVIOR = JSON.parse(fs.readFileSync(path.join(__dirname, "fake-codex-config.json"), "utf8")).behavior;
-const SUBAGENT_BEHAVIORS = ["with-subagent", "with-late-subagent-message", "with-subagent-no-main-turn-completed", "subagent-error"];
+const SUBAGENT_BEHAVIORS = ["with-subagent", "with-late-subagent-message", "with-subagent-no-main-turn-completed", "with-slow-subagent", "subagent-error"];
 
-const state = { nextThreadId: 1, nextTurnId: 1, lastTurnStart: null };
+const state = { nextThreadId: 1, nextTurnId: 1, lastThreadStart: null, lastTurnStart: null };
 
 function saveState() {
   fs.writeFileSync(STATE_PATH, JSON.stringify(state));
@@ -80,6 +80,10 @@ function sendError(threadId, turnId, willRetry, message, codexErrorInfo = "other
   send({ method: "error", params: { threadId, turnId, willRetry, error: { message, codexErrorInfo } } });
 }
 
+function sendItem(lifecycle, threadId, turnId, item) {
+  send({ method: "item/" + lifecycle, params: { threadId, turnId, item: { id: "item_" + item.type, ...item } } });
+}
+
 function collabToolCall(lifecycle, threadId, turnId, subThreadId) {
   return {
     method: lifecycle === "started" ? "item/started" : "item/completed",
@@ -121,6 +125,22 @@ function runSubagentTurn(threadId, turnId, subThreadId, subTurnId, payload) {
   }
 }
 
+// The main thread answers, waits longer than the plugin waits for silence, and then answers again.
+function runSlowSubagentTurn(threadId, turnId, subThreadId, subTurnId, payload) {
+  sendTurnStarted(threadId, turnId);
+  send(collabToolCall("started", threadId, turnId, subThreadId));
+  sendTurnStarted(subThreadId, subTurnId);
+  sendMessage(threadId, turnId, JSON.stringify({ verdict: "approve", summary: "Not finished yet.", findings: [], next_steps: [] }));
+  setTimeout(() => {
+    send(collabToolCall("completed", threadId, turnId, subThreadId));
+    setTimeout(() => {
+      sendTurnCompleted(subThreadId, subTurnId);
+      sendMessage(threadId, turnId, payload);
+      sendTurnCompleted(threadId, turnId);
+    }, 500);
+  }, 500);
+}
+
 // What goes on once the client has refused the request with id "approval-1".
 let onRefusal = null;
 
@@ -135,6 +155,26 @@ function runPlainTurn(threadId, turnId, payload) {
     case "asks-approval":
       onRefusal = answer;
       send({ id: "approval-1", method: "item/commandExecution/requestApproval", params: { threadId, turnId } });
+      break;
+    case "uses-tools":
+      process.stderr.write("WARNING: proceeding, even though we could not update PATH: denied\n\nA note of Codex.  \n");
+      sendItem("started", threadId, turnId, { type: "commandExecution", command: "git  diff\n--stat", status: "inProgress" });
+      sendItem("completed", threadId, turnId, { type: "commandExecution", command: "x".repeat(97), status: "failed", exitCode: 0 });
+      sendItem("completed", threadId, turnId, { type: "commandExecution", command: "y".repeat(96), status: "declined", exitCode: null });
+      sendItem("started", threadId, turnId, { type: "mcpToolCall", server: "docs", tool: "search", status: "inProgress" });
+      sendItem("completed", threadId, turnId, { type: "mcpToolCall", server: "docs", tool: "search", status: "completed" });
+      sendItem("started", threadId, turnId, { type: "dynamicToolCall", tool: "look", status: "inProgress" });
+      sendItem("completed", threadId, turnId, { type: "dynamicToolCall", tool: "look", status: "completed" });
+      sendItem("started", threadId, turnId, { type: "webSearch", query: "node  epipe" });
+      answer();
+      break;
+    case "beside-another-turn":
+      sendMessage(threadId, turnId, payload);
+      sendMessage("thr_other", "turn_other", "Of another thread.");
+      sendTurnCompleted("thr_other", "turn_other", "failed");
+      sendMessage(threadId, "turn_earlier", "Of an earlier turn.");
+      sendTurnCompleted(threadId, "turn_earlier", "failed");
+      sendTurnCompleted(threadId, turnId);
       break;
     case "turn-fails":
       sendError(threadId, turnId, true, "stream disconnected");
@@ -245,6 +285,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         break;
       }
       const threadId = "thr_" + state.nextThreadId++;
+      state.lastThreadStart = message.params;
       saveState();
       send({ id: message.id, result: { thread: { id: threadId, cwd: message.params.cwd } } });
       send({ method: "thread/started", params: { thread: { id: threadId } } });
@@ -271,7 +312,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         const subThreadId = "thr_" + state.nextThreadId++;
         const subTurnId = "turn_" + state.nextTurnId++;
         saveState();
-        runSubagentTurn(threadId, turnId, subThreadId, subTurnId, reviewPayload());
+        const runTurn = BEHAVIOR === "with-slow-subagent" ? runSlowSubagentTurn : runSubagentTurn;
+        runTurn(threadId, turnId, subThreadId, subTurnId, reviewPayload());
       } else {
         runPlainTurn(threadId, turnId, reviewPayload());
       }
