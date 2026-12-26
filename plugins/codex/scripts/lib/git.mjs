@@ -98,59 +98,22 @@ function getWorkingTreeState(cwd) {
 }
 
 export function resolveReviewTarget(cwd, options = {}) {
-  const requestedScope = options.scope ?? "auto";
-  const baseRef = options.base ?? null;
-  const state = getWorkingTreeState(cwd);
-  const supportedScopes = new Set(["auto", "working-tree", "branch"]);
+  const scope = options.scope ?? "auto";
+  const { isDirty } = getWorkingTreeState(cwd);
 
-  if (baseRef) {
-    return {
-      mode: "branch",
-      label: `branch diff against ${baseRef}`,
-      baseRef,
-      explicit: true
-    };
-  }
-
-  if (requestedScope === "working-tree") {
-    return {
-      mode: "working-tree",
-      label: "working tree diff",
-      explicit: true
-    };
-  }
-
-  if (!supportedScopes.has(requestedScope)) {
+  if (!options.base && !["auto", "working-tree", "branch"].includes(scope)) {
     throw new Error(
-      `Unsupported review scope "${requestedScope}". Use one of: auto, working-tree, branch, or pass --base <ref>.`
+      `Unsupported review scope "${scope}". Use one of: auto, working-tree, branch, or pass --base <ref>.`
     );
   }
 
-  if (requestedScope === "branch") {
-    const detectedBase = detectDefaultBranch(cwd);
-    return {
-      mode: "branch",
-      label: `branch diff against ${detectedBase}`,
-      baseRef: detectedBase,
-      explicit: true
-    };
+  const explicit = Boolean(options.base) || scope !== "auto";
+  if (!options.base && (scope === "working-tree" || (scope === "auto" && isDirty))) {
+    return { mode: "working-tree", label: "working tree diff", explicit };
   }
 
-  if (state.isDirty) {
-    return {
-      mode: "working-tree",
-      label: "working tree diff",
-      explicit: false
-    };
-  }
-
-  const detectedBase = detectDefaultBranch(cwd);
-  return {
-    mode: "branch",
-    label: `branch diff against ${detectedBase}`,
-    baseRef: detectedBase,
-    explicit: false
-  };
+  const baseRef = options.base || detectDefaultBranch(cwd);
+  return { mode: "branch", label: `branch diff against ${baseRef}`, baseRef, explicit };
 }
 
 function formatSection(title, body) {
