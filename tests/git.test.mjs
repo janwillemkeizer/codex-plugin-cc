@@ -174,3 +174,12 @@ test("an untracked file with an accent, a quote or a space in its name is read l
   assert.match(content, /### say "hi"\.js\n```\ncontent of say "hi"\.js\n```/);
   assert.match(content, /### {2}leading\.js\n```\ncontent of {2}leading\.js\n```/);
 });
+
+test("the status of the first file keeps the column that tells staged from unstaged", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  fs.writeFileSync(path.join(cwd, "app.js"), "console.log('v2');\n");
+
+  const { content } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+
+  assert.ok(content.startsWith("## Git Status\n\n M app.js\n"), content);
+});

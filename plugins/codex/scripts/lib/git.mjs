@@ -121,7 +121,7 @@ export function resolveReviewTarget(cwd, options = {}) {
 }
 
 function formatSection(title, body) {
-  return [`## ${title}`, "", body.trim() || "(none)", ""].join("\n");
+  return [`## ${title}`, "", body.trimEnd() || "(none)", ""].join("\n");
 }
 
 function readUntrackedFile(absolutePath) {
