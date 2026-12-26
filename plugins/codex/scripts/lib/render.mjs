@@ -40,6 +40,10 @@ function validateReviewResultShape(data) {
   return null;
 }
 
+function textOr(value, fallback) {
+  return (typeof value === "string" && value.trim()) || fallback;
+}
+
 function normalizeReviewFinding(finding, index) {
   const source = finding && typeof finding === "object" && !Array.isArray(finding) ? finding : {};
   const lineStart = Number.isInteger(source.line_start) && source.line_start > 0 ? source.line_start : null;
@@ -49,13 +53,13 @@ function normalizeReviewFinding(finding, index) {
       : lineStart;
 
   return {
-    severity: typeof source.severity === "string" && source.severity.trim() ? source.severity.trim() : "low",
-    title: typeof source.title === "string" && source.title.trim() ? source.title.trim() : `Finding ${index + 1}`,
-    body: typeof source.body === "string" && source.body.trim() ? source.body.trim() : "No details provided.",
-    file: typeof source.file === "string" && source.file.trim() ? source.file.trim() : "unknown",
+    severity: textOr(source.severity, "low"),
+    title: textOr(source.title, `Finding ${index + 1}`),
+    body: textOr(source.body, "No details provided."),
+    file: textOr(source.file, "unknown"),
     line_start: lineStart,
     line_end: lineEnd,
-    recommendation: typeof source.recommendation === "string" ? source.recommendation.trim() : ""
+    recommendation: textOr(source.recommendation, "")
   };
 }
 
@@ -63,10 +67,8 @@ function normalizeReviewResultData(data) {
   return {
     verdict: data.verdict.trim(),
     summary: data.summary.trim(),
-    findings: data.findings.map((finding, index) => normalizeReviewFinding(finding, index)),
-    next_steps: data.next_steps
-      .filter((step) => typeof step === "string" && step.trim())
-      .map((step) => step.trim())
+    findings: data.findings.map(normalizeReviewFinding),
+    next_steps: data.next_steps.map((step) => textOr(step, "")).filter(Boolean)
   };
 }
 
