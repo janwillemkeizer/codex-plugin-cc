@@ -155,10 +155,6 @@ export function findWork({ config, remote, codexVersionText, pluginVersion }) {
   return work;
 }
 
-export function buildNotices(facts) {
-  return findWork(facts).map((item) => item.message);
-}
-
 // The command leads a process group of its own, so a timeout stops what it started as well.
 export function runShell(command, timeoutMs = UPDATE_TIMEOUT_MS) {
   const result = spawnSync("sh", ["-c", command], { stdio: "ignore", timeout: timeoutMs, detached: true });

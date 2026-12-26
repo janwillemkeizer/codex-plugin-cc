@@ -10,8 +10,8 @@ import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
 import { makeGitRepo, makeTempDir, runAsync } from "./helpers.mjs";
 import * as maintenance from "../plugins/codex/scripts/lib/maintenance.mjs";
 import {
-  buildNotices,
   checkMaintenance,
+  findWork,
   isNewer,
   loadConfig,
   parseVersion
@@ -269,15 +269,15 @@ test("a broken state file is replaced, not fatal", async () => {
   assert.equal(JSON.parse(fs.readFileSync(statePath, "utf8")).remote.codexCli, "0.180.0");
 });
 
-test("buildNotices ignores a stored answer that is older than what is installed", () => {
-  const notices = buildNotices({
+test("findWork ignores a stored answer that is older than what is installed", () => {
+  const work = findWork({
     config: CONFIG,
     remote: { codexCli: "0.170.0", plugin: "1.9.0", upstreamSha: CONFIG.upstream.reviewedSha },
     codexVersionText: "codex-cli 0.177.4",
     pluginVersion: "2.0.0"
   });
 
-  assert.deepEqual(notices, []);
+  assert.deepEqual(work, []);
 });
 
 async function withSources(answers, fn) {
