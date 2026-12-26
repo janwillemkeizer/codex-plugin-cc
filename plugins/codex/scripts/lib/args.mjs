@@ -24,46 +24,25 @@ export function parseArgs(argv, config = {}) {
       continue;
     }
 
-    if (token.startsWith("--")) {
-      const [rawKey, inlineValue] = token.slice(2).split("=", 2);
-      const key = aliasMap[rawKey] ?? rawKey;
-
-      if (booleanOptions.has(key)) {
-        options[key] = inlineValue === undefined ? true : inlineValue !== "false";
-        continue;
-      }
-
-      if (valueOptions.has(key)) {
-        const nextValue = inlineValue ?? argv[index + 1];
-        if (nextValue === undefined) {
-          throw new Error(`Missing value for --${rawKey}`);
-        }
-        options[key] = nextValue;
-        if (inlineValue === undefined) {
-          index += 1;
-        }
-        continue;
-      }
-
-      positionals.push(token);
-      continue;
-    }
-
-    const shortKey = token.slice(1);
-    const key = aliasMap[shortKey] ?? shortKey;
+    const dashes = token.startsWith("--") ? "--" : "-";
+    // Only a long option takes its value inline.
+    const [rawKey, inlineValue] = dashes === "--" ? token.slice(2).split("=", 2) : [token.slice(1)];
+    const key = aliasMap[rawKey] ?? rawKey;
 
     if (booleanOptions.has(key)) {
-      options[key] = true;
+      options[key] = inlineValue !== "false";
       continue;
     }
 
     if (valueOptions.has(key)) {
-      const nextValue = argv[index + 1];
-      if (nextValue === undefined) {
-        throw new Error(`Missing value for -${shortKey}`);
+      const value = inlineValue ?? argv[index + 1];
+      if (value === undefined) {
+        throw new Error(`Missing value for ${dashes}${rawKey}`);
       }
-      options[key] = nextValue;
-      index += 1;
+      options[key] = value;
+      if (inlineValue === undefined) {
+        index += 1;
+      }
       continue;
     }
 
