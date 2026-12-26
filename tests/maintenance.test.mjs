@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
-import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
+import { buildEnv, installFakeCodex, maintenanceConfig } from "./fake-codex-fixture.mjs";
 import { makeGitRepo, makeTempDir, runAsync, waitFor } from "./helpers.mjs";
 import * as maintenance from "../plugins/codex/scripts/lib/maintenance.mjs";
 import {
@@ -302,33 +302,27 @@ function answerWith(answers) {
   return (request, response) => response.end(JSON.stringify(answers[request.url]));
 }
 
-// The update commands of a test only write to its own folders: `update-codex-cli` and
-// `update-plugin` do not exist, so a test that runs one by mistake changes nothing.
-function makeReviewSetup(base, behavior = "review-ok", options = {}) {
+// The update commands a test passes only write to its own folders.
+function makeReviewSetup(base, { behavior, mode = "notify", codexUpdate, pluginUpdate, updateWithinSeconds } = {}) {
   const repo = makeGitRepo({ "README.md": "hello\n" });
   const binDir = makeTempDir();
   const stateDir = makeTempDir();
   installFakeCodex(binDir, behavior);
   fs.writeFileSync(path.join(repo, "README.md"), "hello again\n");
 
+  const config = maintenanceConfig(base);
+  config.updateWithinSeconds = updateWithinSeconds ?? config.updateWithinSeconds;
+  config.codexCli.update = codexUpdate?.(binDir, stateDir) ?? config.codexCli.update;
+  config.plugin.update = pluginUpdate?.(binDir, stateDir) ?? config.plugin.update;
   const configPath = path.join(stateDir, "config.json");
-  fs.writeFileSync(
-    configPath,
-    JSON.stringify({
-      intervalDays: 7,
-      updateWithinSeconds: options.updateWithinSeconds ?? 300,
-      codexCli: { latestUrl: `${base}/codex`, update: options.codexUpdate?.(binDir, stateDir) ?? "update-codex-cli" },
-      plugin: { manifestUrl: `${base}/plugin`, update: options.pluginUpdate?.(binDir, stateDir) ?? "update-plugin" },
-      upstream: { repo: "openai/codex-plugin-cc", commitUrl: `${base}/upstream`, reviewedSha: "a".repeat(40) }
-    })
-  );
+  fs.writeFileSync(configPath, JSON.stringify(config));
 
   return {
     repo,
     stateDir,
     env: {
       ...buildEnv(binDir),
-      CODEX_PLUGIN_MAINTENANCE: options.mode ?? "notify",
+      CODEX_PLUGIN_MAINTENANCE: mode,
       CODEX_PLUGIN_MAINTENANCE_CONFIG: configPath,
       CODEX_PLUGIN_MAINTENANCE_STATE: path.join(stateDir, "maintenance.json"),
       FAKE_CODEX_VERSION: "0.177.4"
@@ -368,7 +362,7 @@ test("a review still succeeds when the maintenance sources are unreachable", asy
 
 test("a review without usage left does not wait for maintenance sources that are slow to answer", async (t) => {
   const { base, hits } = await serve(t, () => {});
-  const { repo, env } = makeReviewSetup(base, "usage-exhausted");
+  const { repo, env } = makeReviewSetup(base, { behavior: "usage-exhausted" });
 
   const started = Date.now();
   const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
@@ -596,7 +590,7 @@ test("a review carries out the updates itself, once, and reports what it did", a
     t,
     answerWith({ "/codex": { version: "0.180.0" }, "/plugin": { version: "99.0.0" }, "/upstream": { sha: "a".repeat(40) } })
   );
-  const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", {
+  const { repo, env, stateDir } = makeReviewSetup(base, {
     mode: "on",
     codexUpdate: WRITE_CLI_UPDATE,
     pluginUpdate: WRITE_PLUGIN_UPDATE
@@ -621,7 +615,7 @@ test("a review carries out the updates itself, once, and reports what it did", a
 
 test("a failing update leaves the review's result and exit status as they are", async (t) => {
   const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
-  const { repo, env } = makeReviewSetup(base, "review-ok", { mode: "on", codexUpdate: () => "exit 7" });
+  const { repo, env } = makeReviewSetup(base, { mode: "on", codexUpdate: () => "exit 7" });
 
   const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
 
@@ -635,7 +629,7 @@ test("a failing update leaves the review's result and exit status as they are", 
 
 test("a review without usage left runs no update", async (t) => {
   const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
-  const { repo, env, stateDir } = makeReviewSetup(base, "usage-exhausted", { mode: "on", codexUpdate: WRITE_CLI_UPDATE });
+  const { repo, env, stateDir } = makeReviewSetup(base, { behavior: "usage-exhausted", mode: "on", codexUpdate: WRITE_CLI_UPDATE });
   fs.writeFileSync(
     env.CODEX_PLUGIN_MAINTENANCE_STATE,
     JSON.stringify({ checkedAt: new Date().toISOString(), remote: { codexCli: "0.180.0", plugin: "0.0.1", upstreamSha: "a".repeat(40) } })
@@ -656,7 +650,7 @@ test("a plugin version that Claude Code has installed next to this one is not in
     t,
     answerWith({ "/codex": { version: "0.177.4" }, "/plugin": { version: "99.0.0" }, "/upstream": { sha: "a".repeat(40) } })
   );
-  const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", { mode: "on", pluginUpdate: WRITE_PLUGIN_UPDATE });
+  const { repo, env, stateDir } = makeReviewSetup(base, { mode: "on", pluginUpdate: WRITE_PLUGIN_UPDATE });
   const cache = path.join(makeTempDir(), "cache", "openai-codex", "codex");
   const installed = path.join(cache, PLUGIN_VERSION);
   fs.cpSync(path.join(ROOT, "plugins", "codex"), installed, {
@@ -794,7 +788,8 @@ test("a review that runs no update still says which update failed earlier", () =
 
 test("a review that took longer than the window runs no update and names the command", async (t) => {
   const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
-  const { repo, env, stateDir } = makeReviewSetup(base, "slow-review", {
+  const { repo, env, stateDir } = makeReviewSetup(base, {
+    behavior: "slow-review",
     mode: "on",
     updateWithinSeconds: 1,
     codexUpdate: WRITE_CLI_UPDATE
@@ -812,7 +807,7 @@ test("a review that took longer than the window runs no update and names the com
 
 test("a failing update is run once over two reviews", async (t) => {
   const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
-  const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", {
+  const { repo, env, stateDir } = makeReviewSetup(base, {
     mode: "on",
     codexUpdate: (binDir, dir) => `echo tried >> "${path.join(dir, "updates.log")}"; exit 7`
   });

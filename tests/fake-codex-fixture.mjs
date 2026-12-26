@@ -11,20 +11,23 @@ export function installFakeCodex(binDir, behavior = "review-ok") {
   fs.writeFileSync(path.join(binDir, "fake-codex-config.json"), JSON.stringify({ behavior }));
 }
 
-// A config whose sources do not answer and whose commands do not exist: a test that reaches the
-// maintenance check by mistake installs nothing on this machine.
-const INERT_MAINTENANCE = {
-  intervalDays: 7,
-  updateWithinSeconds: 300,
-  codexCli: { latestUrl: "http://127.0.0.1:9/codex", update: "update-codex-cli" },
-  plugin: { manifestUrl: "http://127.0.0.1:9/plugin", update: "update-plugin" },
-  upstream: { repo: "openai/codex-plugin-cc", commitUrl: "http://127.0.0.1:9/upstream", reviewedSha: "a".repeat(40) }
-};
+// A config with its sources at `base` and update commands that do not exist: a test that runs one by
+// mistake changes nothing on this machine.
+export function maintenanceConfig(base) {
+  return {
+    intervalDays: 7,
+    updateWithinSeconds: 300,
+    codexCli: { latestUrl: `${base}/codex`, update: "update-codex-cli" },
+    plugin: { manifestUrl: `${base}/plugin`, update: "update-plugin" },
+    upstream: { repo: "openai/codex-plugin-cc", commitUrl: `${base}/upstream`, reviewedSha: "a".repeat(40) }
+  };
+}
 
-// The maintenance check is off in tests unless a test points it at sources of its own.
+// The maintenance check is off in tests unless a test points it at sources of its own, and the
+// sources of this config do not answer.
 export function buildEnv(binDir) {
   const configPath = path.join(binDir, "inert-maintenance.json");
-  fs.writeFileSync(configPath, JSON.stringify(INERT_MAINTENANCE));
+  fs.writeFileSync(configPath, JSON.stringify(maintenanceConfig("http://127.0.0.1:9")));
   return {
     ...process.env,
     PATH: `${binDir}:${process.env.PATH}`,
