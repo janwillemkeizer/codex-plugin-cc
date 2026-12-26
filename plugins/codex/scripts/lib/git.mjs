@@ -50,8 +50,7 @@ function readInlineDiffs(cwd, changedFiles, argSets) {
 
 export function ensureGitRepository(cwd) {
   const result = git(cwd, ["rev-parse", "--show-toplevel"]);
-  const errorCode = result.error && "code" in result.error ? result.error.code : null;
-  if (errorCode === "ENOENT") {
+  if (result.error?.code === "ENOENT") {
     throw new Error("git is not installed. Install Git and retry.");
   }
   if (result.status !== 0) {

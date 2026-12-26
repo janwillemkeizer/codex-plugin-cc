@@ -33,9 +33,6 @@ export function runCommandChecked(command, args, options) {
 
 export function binaryAvailable(command, versionArgs, options) {
   const result = runCommand(command, versionArgs, options);
-  if (result.error && /** @type {NodeJS.ErrnoException} */ (result.error).code === "ENOENT") {
-    return { available: false, detail: "not found" };
-  }
   if (result.error) {
     return { available: false, detail: result.error.message };
   }
