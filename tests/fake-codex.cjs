@@ -236,6 +236,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       saveState(state);
       send({ id: message.id, result: { thread: { id: threadId, cwd: message.params.cwd } } });
       send({ method: "thread/started", params: { thread: { id: threadId } } });
+      if (BEHAVIOR === "dies-during-prompt") {
+        process.stdin.pause();
+        setTimeout(() => process.exit(3), 200);
+      }
       break;
     }
 

@@ -352,6 +352,17 @@ for (const [moment, behavior] of [
   });
 }
 
+test("adversarial review says that the app-server exited when it does so while the prompt is written", () => {
+  const { repo, env } = makeRepoWithChange("dies-during-prompt");
+  // Larger than the buffer of a pipe, so part of the prompt is still to be written.
+  fs.writeFileSync(path.join(repo, "src", "app.js"), "export const value = 1;\n".repeat(8000));
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, "codex app-server exited unexpectedly (exit 3).\n");
+});
+
 test("adversarial review leaves no process and no state behind", async () => {
   const { repo, binDir, env } = makeRepoWithChange();
   const pluginData = makeTempDir();

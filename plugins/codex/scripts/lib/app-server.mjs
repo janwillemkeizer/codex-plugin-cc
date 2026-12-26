@@ -143,6 +143,9 @@ export class CodexAppServerClient {
       this.stderr += chunk;
     });
 
+    // An app-server that no longer reads is of no use; its exit tells why the review ends.
+    this.proc.stdin.on("error", () => this.proc.kill());
+
     this.proc.on("error", (error) => {
       this.handleExit(error);
     });
