@@ -7,16 +7,10 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PLUGIN_ROOT = path.join(ROOT, "plugins", "codex");
 
-function listFiles(dir, base = dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    return entry.isDirectory() ? listFiles(full, base) : [path.relative(base, full)];
-  });
-}
-
 test("the plugin ships the adversarial review and nothing else", () => {
-  const files = listFiles(PLUGIN_ROOT)
-    .filter((file) => !file.startsWith(".generated"))
+  const files = fs
+    .readdirSync(PLUGIN_ROOT, { recursive: true })
+    .filter((file) => !file.startsWith(".generated") && fs.statSync(path.join(PLUGIN_ROOT, file)).isFile())
     .sort();
 
   assert.deepEqual(files, [

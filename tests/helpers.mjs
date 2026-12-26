@@ -19,7 +19,6 @@ export function initGitRepo(cwd) {
   run("git", ["config", "user.name", "Codex Plugin Tests"], { cwd });
   run("git", ["config", "user.email", "tests@example.com"], { cwd });
   run("git", ["config", "commit.gpgsign", "false"], { cwd });
-  run("git", ["config", "tag.gpgsign", "false"], { cwd });
 }
 
 export function commitFiles(cwd, files, message) {
@@ -39,23 +38,20 @@ export function makeGitRepo(files) {
   return cwd;
 }
 
-export async function runAsync(command, args, { onSpawn, ...options } = {}) {
+export async function runAsync(command, args, options) {
   const child = spawn(command, args, options);
-  onSpawn?.(child);
-  const [stdout, stderr, [status, signal]] = await Promise.all([
+  const [stdout, stderr, [status]] = await Promise.all([
     readText(child.stdout),
     readText(child.stderr),
     once(child, "close")
   ]);
-  return { status, signal, stdout, stderr };
+  return { status, stdout, stderr };
 }
 
 export function processesMentioning(text) {
-  const listing = spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).stdout;
-  return listing
-    .split("\n")
-    .filter((line) => line.includes(text) && !line.includes("ps -axo"))
-    .map((line) => line.trim());
+  return run("ps", ["-axo", "pid=,command="])
+    .stdout.split("\n")
+    .filter((line) => line.includes(text));
 }
 
 /** Tells whether `predicate` becomes true within the time. */

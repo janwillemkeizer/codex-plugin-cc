@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -5,7 +7,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
-import { makeGitRepo, makeTempDir, processesMentioning, run, runAsync, waitFor } from "./helpers.mjs";
+import { makeGitRepo, makeTempDir, processesMentioning, run, waitFor } from "./helpers.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = path.join(ROOT, "plugins", "codex", "scripts", "codex-companion.mjs");
@@ -377,22 +379,15 @@ test("an app-server that does not stop when asked to is ended, and the review is
 
 test("a review that is terminated stops its Codex app-server", async () => {
   const { repo, binDir, env } = makeRepoWithChange("never-completes");
-  let companion = null;
 
-  const finished = runAsync("node", [SCRIPT, "adversarial-review", "--json"], {
-    cwd: repo,
-    env,
-    onSpawn: (child) => {
-      companion = child;
-    }
-  });
+  const companion = spawn("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
   const started = await waitFor(() => processesMentioning(binDir).some((line) => line.includes("app-server")));
   assert.ok(started, "the app-server has started");
 
   companion.kill("SIGTERM");
-  const result = await finished;
+  const [status] = await once(companion, "exit");
 
-  assert.notEqual(result.status, 0);
+  assert.notEqual(status, 0);
   await waitFor(() => processesMentioning(binDir).length === 0, 3000);
   assert.deepEqual(processesMentioning(binDir), [], "the app-server is gone");
 });
