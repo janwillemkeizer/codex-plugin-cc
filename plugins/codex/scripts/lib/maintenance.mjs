@@ -115,30 +115,18 @@ async function refresh(state, config, now, fetchJson, signal) {
  */
 export function findWork({ config, remote, codexVersionText, pluginVersion }) {
   const work = [];
+  const addUpdate = (kind, installed, state) => {
+    const command = config[kind].update;
+    work.push({ kind, installed, available: remote[kind], command, state, message: `${state} Update: ${command}` });
+  };
 
   if (isNewer(remote.codexCli, codexVersionText)) {
     const installed = parseVersion(codexVersionText).join(".");
-    const state = `Codex CLI ${installed} is installed and ${remote.codexCli} is available.`;
-    work.push({
-      kind: "codexCli",
-      installed,
-      available: remote.codexCli,
-      command: config.codexCli.update,
-      state,
-      message: `${state} Update: ${config.codexCli.update}`
-    });
+    addUpdate("codexCli", installed, `Codex CLI ${installed} is installed and ${remote.codexCli} is available.`);
   }
 
   if (isNewer(remote.plugin, pluginVersion)) {
-    const state = `This plugin is ${pluginVersion} and ${remote.plugin} is published.`;
-    work.push({
-      kind: "plugin",
-      installed: pluginVersion,
-      available: remote.plugin,
-      command: config.plugin.update,
-      state,
-      message: `${state} Update: ${config.plugin.update}`
-    });
+    addUpdate("plugin", pluginVersion, `This plugin is ${pluginVersion} and ${remote.plugin} is published.`);
   }
 
   if (remote.upstreamSha && remote.upstreamSha !== config.upstream.reviewedSha) {
