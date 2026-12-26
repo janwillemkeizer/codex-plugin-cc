@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isProbablyText } from "./fs.mjs";
-import { formatCommandFailure, runCommand, runCommandChecked } from "./process.mjs";
+import { runCommand, runCommandChecked } from "./process.mjs";
 
 const MAX_UNTRACKED_BYTES = 24 * 1024;
 const MAX_INLINE_FILES = 2;
@@ -21,33 +21,27 @@ function listUniqueFiles(...groups) {
   return [...new Set(groups.flat().filter(Boolean))].sort();
 }
 
-function measureGitOutputBytes(cwd, args, maxBytes) {
-  const result = git(cwd, args, { maxBuffer: maxBytes + 1 });
-  if (result.error && /** @type {NodeJS.ErrnoException} */ (result.error).code === "ENOBUFS") {
-    return maxBytes + 1;
-  }
-  if (result.error) {
-    throw result.error;
-  }
-  if (result.status !== 0) {
-    throw new Error(formatCommandFailure(result));
-  }
-  return Buffer.byteLength(result.stdout, "utf8");
-}
-
-function measureCombinedGitOutputBytes(cwd, argSets, maxBytes) {
-  let totalBytes = 0;
+// Returns each command's output, or null as soon as together they exceed the inline limit.
+function readInlineDiffs(cwd, argSets) {
+  const outputs = [];
+  let remainingBytes = MAX_INLINE_DIFF_BYTES;
   for (const args of argSets) {
-    const remainingBytes = maxBytes - totalBytes;
+    let output;
+    try {
+      output = gitChecked(cwd, args, { maxBuffer: remainingBytes + 1 }).stdout;
+    } catch (error) {
+      if (error.code === "ENOBUFS") {
+        return null;
+      }
+      throw error;
+    }
+    remainingBytes -= Buffer.byteLength(output, "utf8");
     if (remainingBytes < 0) {
-      return maxBytes + 1;
+      return null;
     }
-    totalBytes += measureGitOutputBytes(cwd, args, remainingBytes);
-    if (totalBytes > maxBytes) {
-      return totalBytes;
-    }
+    outputs.push(output);
   }
-  return totalBytes;
+  return outputs;
 }
 
 export function ensureGitRepository(cwd) {
@@ -197,14 +191,12 @@ function formatUntrackedFile(cwd, relativePath) {
   return [`### ${relativePath}`, "```", buffer.toString("utf8").trimEnd(), "```"].join("\n");
 }
 
-function collectWorkingTreeContext(cwd, state, includeDiff) {
+function collectWorkingTreeContext(cwd, state, changedFiles, diffs) {
   const status = gitChecked(cwd, ["status", "--short", "--untracked-files=all"]).stdout.trim();
-  const changedFiles = listUniqueFiles(state.staged, state.unstaged, state.untracked);
 
   let parts;
-  if (includeDiff) {
-    const stagedDiff = gitChecked(cwd, ["diff", "--cached", "--binary", "--no-ext-diff", "--submodule=diff"]).stdout;
-    const unstagedDiff = gitChecked(cwd, ["diff", "--binary", "--no-ext-diff", "--submodule=diff"]).stdout;
+  if (diffs) {
+    const [stagedDiff, unstagedDiff] = diffs;
     const untrackedBody = state.untracked.map((file) => formatUntrackedFile(cwd, file)).join("\n\n");
     parts = [
       formatSection("Git Status", status),
@@ -231,20 +223,17 @@ function collectWorkingTreeContext(cwd, state, includeDiff) {
   };
 }
 
-function collectBranchContext(cwd, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, includeDiff }) {
+function collectBranchContext(cwd, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs }) {
   const logOutput = gitChecked(cwd, ["log", "--oneline", "--decorate", commitRange]).stdout.trim();
   const diffStat = gitChecked(cwd, ["diff", "--stat", commitRange]).stdout.trim();
 
   return {
     summary: `Reviewing branch ${currentBranch} against ${baseRef} from merge-base ${mergeBase}.`,
-    content: includeDiff
+    content: diffs
       ? [
           formatSection("Commit Log", logOutput),
           formatSection("Diff Stat", diffStat),
-          formatSection(
-            "Branch Diff",
-            gitChecked(cwd, ["diff", "--binary", "--no-ext-diff", "--submodule=diff", commitRange]).stdout
-          )
+          formatSection("Branch Diff", diffs[0])
         ].join("\n")
       : [
           formatSection("Commit Log", logOutput),
@@ -267,34 +256,24 @@ export function collectReviewContext(cwd, target) {
   const currentBranch = getCurrentBranch(repoRoot);
   let details;
   let includeDiff;
-  let diffBytes;
 
   if (target.mode === "working-tree") {
     const state = getWorkingTreeState(repoRoot);
-    diffBytes = measureCombinedGitOutputBytes(
-      repoRoot,
-      [
-        ["diff", "--cached", "--binary", "--no-ext-diff", "--submodule=diff"],
-        ["diff", "--binary", "--no-ext-diff", "--submodule=diff"]
-      ],
-      MAX_INLINE_DIFF_BYTES
-    );
-    includeDiff =
-      listUniqueFiles(state.staged, state.unstaged, state.untracked).length <= MAX_INLINE_FILES &&
-      diffBytes <= MAX_INLINE_DIFF_BYTES;
-    details = collectWorkingTreeContext(repoRoot, state, includeDiff);
+    const changedFiles = listUniqueFiles(state.staged, state.unstaged, state.untracked);
+    const diffs = readInlineDiffs(repoRoot, [
+      ["diff", "--cached", "--binary", "--no-ext-diff", "--submodule=diff"],
+      ["diff", "--binary", "--no-ext-diff", "--submodule=diff"]
+    ]);
+    includeDiff = diffs !== null && changedFiles.length <= MAX_INLINE_FILES;
+    details = collectWorkingTreeContext(repoRoot, state, changedFiles, includeDiff ? diffs : null);
   } else {
     const { baseRef } = target;
     const mergeBase = gitChecked(repoRoot, ["merge-base", "HEAD", baseRef]).stdout.trim();
     const commitRange = `${mergeBase}..HEAD`;
     const changedFiles = gitChecked(repoRoot, ["diff", "--name-only", commitRange]).stdout.trim().split("\n").filter(Boolean);
-    diffBytes = measureGitOutputBytes(
-      repoRoot,
-      ["diff", "--binary", "--no-ext-diff", "--submodule=diff", commitRange],
-      MAX_INLINE_DIFF_BYTES
-    );
-    includeDiff = changedFiles.length <= MAX_INLINE_FILES && diffBytes <= MAX_INLINE_DIFF_BYTES;
-    details = collectBranchContext(repoRoot, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, includeDiff });
+    const diffs = readInlineDiffs(repoRoot, [["diff", "--binary", "--no-ext-diff", "--submodule=diff", commitRange]]);
+    includeDiff = diffs !== null && changedFiles.length <= MAX_INLINE_FILES;
+    details = collectBranchContext(repoRoot, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs: includeDiff ? diffs : null });
   }
 
   return {
