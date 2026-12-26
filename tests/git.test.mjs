@@ -78,8 +78,6 @@ test("collectReviewContext keeps inline diffs for tiny adversarial reviews", () 
   const target = resolveReviewTarget(cwd, {});
   const context = collectReviewContext(cwd, target);
 
-  assert.equal(context.inputMode, "inline-diff");
-  assert.equal(context.fileCount, 1);
   assert.match(context.collectionGuidance, /primary evidence/i);
   assert.match(context.content, /INLINE_MARKER/);
 });
@@ -122,8 +120,6 @@ test("collectReviewContext falls back to lightweight context for larger adversar
   const target = resolveReviewTarget(cwd, {});
   const context = collectReviewContext(cwd, target);
 
-  assert.equal(context.inputMode, "self-collect");
-  assert.equal(context.fileCount, 3);
   assert.match(context.collectionGuidance, /lightweight summary/i);
   assert.match(context.collectionGuidance, /read-only git commands/i);
   assert.doesNotMatch(context.content, /SELF_COLLECT_MARKER_[ABC]/);
@@ -137,9 +133,7 @@ test("collectReviewContext falls back to lightweight context for oversized singl
   const target = resolveReviewTarget(cwd, {});
   const context = collectReviewContext(cwd, target);
 
-  assert.equal(context.fileCount, 1);
-  assert.equal(context.inputMode, "self-collect");
-  assert.ok(context.diffBytes > 256 * 1024);
+  assert.match(context.collectionGuidance, /lightweight summary/i);
   assert.doesNotMatch(context.content, /xxx/);
   assert.match(context.content, /## Changed Files/);
 });
@@ -156,8 +150,7 @@ test("collectReviewContext keeps untracked file content in lightweight working t
   const target = resolveReviewTarget(cwd, {});
   const context = collectReviewContext(cwd, target);
 
-  assert.equal(context.inputMode, "self-collect");
-  assert.equal(context.fileCount, 3);
+  assert.match(context.collectionGuidance, /lightweight summary/i);
   assert.doesNotMatch(context.content, /TRACKED_MARKER_[AB]/);
   assert.match(context.content, /## Untracked Files/);
   assert.match(context.content, /UNTRACKED_RISK_MARKER/);

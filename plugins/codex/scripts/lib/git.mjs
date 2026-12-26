@@ -226,10 +226,8 @@ function collectWorkingTreeContext(cwd, state, includeDiff) {
   }
 
   return {
-    mode: "working-tree",
     summary: `Reviewing ${state.staged.length} staged, ${state.unstaged.length} unstaged, and ${state.untracked.length} untracked file(s).`,
-    content: parts.join("\n"),
-    changedFiles
+    content: parts.join("\n")
   };
 }
 
@@ -238,7 +236,6 @@ function collectBranchContext(cwd, { baseRef, currentBranch, mergeBase, commitRa
   const diffStat = gitChecked(cwd, ["diff", "--stat", commitRange]).stdout.trim();
 
   return {
-    mode: "branch",
     summary: `Reviewing branch ${currentBranch} against ${baseRef} from merge-base ${mergeBase}.`,
     content: includeDiff
       ? [
@@ -253,8 +250,7 @@ function collectBranchContext(cwd, { baseRef, currentBranch, mergeBase, commitRa
           formatSection("Commit Log", logOutput),
           formatSection("Diff Stat", diffStat),
           formatSection("Changed Files", changedFiles.join("\n"))
-        ].join("\n"),
-    changedFiles
+        ].join("\n")
   };
 }
 
@@ -302,13 +298,9 @@ export function collectReviewContext(cwd, target) {
   }
 
   return {
-    cwd: repoRoot,
     repoRoot,
     branch: currentBranch,
     target,
-    fileCount: details.changedFiles.length,
-    diffBytes,
-    inputMode: includeDiff ? "inline-diff" : "self-collect",
     collectionGuidance: buildAdversarialCollectionGuidance(includeDiff),
     ...details
   };
