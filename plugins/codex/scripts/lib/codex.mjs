@@ -179,19 +179,12 @@ function createTurnCaptureState(threadId, onProgress) {
   };
 }
 
-function clearCompletionTimer(state) {
-  if (state.completionTimer) {
-    clearTimeout(state.completionTimer);
-    state.completionTimer = null;
-  }
-}
-
 function completeTurn(state, status) {
   if (state.finalStatus) {
     return;
   }
 
-  clearCompletionTimer(state);
+  clearTimeout(state.completionTimer);
   state.finalStatus = status;
   state.resolveCompletion(state);
 }
@@ -209,9 +202,8 @@ function scheduleInferredCompletion(state) {
     return;
   }
 
-  clearCompletionTimer(state);
+  clearTimeout(state.completionTimer);
   state.completionTimer = setTimeout(() => {
-    state.completionTimer = null;
     if (subagentWorkPending(state)) {
       return;
     }
@@ -355,7 +347,7 @@ async function captureTurn(client, threadId, startRequest, onProgress) {
     exited.catch(() => {});
     return await Promise.race([state.completion, exited]);
   } finally {
-    clearCompletionTimer(state);
+    clearTimeout(state.completionTimer);
     client.setNotificationHandler(null);
   }
 }
