@@ -11,12 +11,9 @@
  *   threadIds: Set<string>,
  *   threadTurnIds: Map<string, string>,
  *   threadLabels: Map<string, string>,
- *   turnId: string | null,
- *   bufferedNotifications: AppServerNotification[],
  *   completion: Promise<TurnCaptureState>,
  *   resolveCompletion: (state: TurnCaptureState) => void,
- *   finalTurn: Turn | null,
- *   completed: boolean,
+ *   finalStatus: Turn["status"] | null,
  *   finalAnswerSeen: boolean,
  *   pendingCollaborations: Set<string>,
  *   activeSubagentTurns: Set<string>,
@@ -168,12 +165,9 @@ function createTurnCaptureState(threadId, onProgress) {
     threadIds: new Set([threadId]),
     threadTurnIds: new Map(),
     threadLabels: new Map(),
-    turnId: null,
-    bufferedNotifications: [],
     completion,
     resolveCompletion,
-    finalTurn: null,
-    completed: false,
+    finalStatus: null,
     finalAnswerSeen: false,
     pendingCollaborations: new Set(),
     activeSubagentTurns: new Set(),
@@ -192,24 +186,13 @@ function clearCompletionTimer(state) {
   }
 }
 
-function completeTurn(state, turn = null) {
-  if (state.completed) {
+function completeTurn(state, status) {
+  if (state.finalStatus) {
     return;
   }
 
   clearCompletionTimer(state);
-  state.completed = true;
-
-  if (turn) {
-    state.finalTurn = turn;
-    if (!state.turnId) {
-      state.turnId = turn.id;
-    }
-  } else {
-    state.finalTurn = /** @type {Turn} */ ({ id: state.turnId ?? "inferred-turn", status: "completed" });
-    emitProgress(state.onProgress, "Turn completion inferred after the main thread finished and subagent work drained.");
-  }
-
+  state.finalStatus = status;
   state.resolveCompletion(state);
 }
 
@@ -222,17 +205,18 @@ function subagentWorkPending(state) {
  * final answer is in and the subagent work has drained, the turn counts as completed.
  */
 function scheduleInferredCompletion(state) {
-  if (state.completed || !state.finalAnswerSeen || subagentWorkPending(state)) {
+  if (state.finalStatus || !state.finalAnswerSeen || subagentWorkPending(state)) {
     return;
   }
 
   clearCompletionTimer(state);
   state.completionTimer = setTimeout(() => {
     state.completionTimer = null;
-    if (state.completed || subagentWorkPending(state)) {
+    if (subagentWorkPending(state)) {
       return;
     }
-    completeTurn(state);
+    emitProgress(state.onProgress, "Turn completion inferred after the main thread finished and subagent work drained.");
+    completeTurn(state, "completed");
   }, 250);
 }
 
@@ -314,7 +298,7 @@ function applyTurnNotification(state, message) {
       emitProgress(state.onProgress, `Codex error: ${message.params.error.message}`);
       // An error Codex will not retry ends the main turn: waiting for its completion gains nothing.
       if (message.params.willRetry === false && message.params.threadId === state.threadId) {
-        completeTurn(state, /** @type {Turn} */ ({ id: state.turnId ?? message.params.turnId, status: "failed" }));
+        completeTurn(state, "failed");
       }
       break;
     case "turn/completed":
@@ -324,7 +308,7 @@ function applyTurnNotification(state, message) {
         break;
       }
       emitProgress(state.onProgress, `Turn ${message.params.turn.status}.`);
-      completeTurn(state, message.params.turn);
+      completeTurn(state, message.params.turn.status);
       break;
     default:
       break;
@@ -337,10 +321,12 @@ function applyTurnNotification(state, message) {
  */
 async function captureTurn(client, threadId, startRequest, onProgress) {
   const state = createTurnCaptureState(threadId, onProgress);
+  /** @type {AppServerNotification[]} */
+  const buffered = [];
 
   client.setNotificationHandler((message) => {
-    if (!state.turnId) {
-      state.bufferedNotifications.push(message);
+    if (!state.threadTurnIds.has(threadId)) {
+      buffered.push(message);
       return;
     }
 
@@ -350,20 +336,16 @@ async function captureTurn(client, threadId, startRequest, onProgress) {
   });
 
   try {
-    const response = await startRequest();
-    state.turnId = response.turn?.id ?? null;
-    if (state.turnId) {
-      state.threadTurnIds.set(state.threadId, state.turnId);
-    }
-    for (const message of state.bufferedNotifications) {
+    const { turn } = await startRequest();
+    state.threadTurnIds.set(threadId, turn.id);
+    for (const message of buffered) {
       if (belongsToTurn(state, message)) {
         applyTurnNotification(state, message);
       }
     }
-    state.bufferedNotifications.length = 0;
 
-    if (response.turn?.status && response.turn.status !== "inProgress") {
-      completeTurn(state, response.turn);
+    if (turn.status !== "inProgress") {
+      completeTurn(state, turn.status);
     }
 
     // An app-server that exits mid-turn sends no completion: its exit ends the wait.
@@ -478,7 +460,7 @@ export async function runReviewTurn(cwd, options) {
       options.onProgress
     );
 
-    const failed = turnState.finalTurn?.status !== "completed";
+    const failed = turnState.finalStatus !== "completed";
     const usageLimitReached = failed && USAGE_LIMIT_ERRORS.has(/** @type {string} */ (turnState.error?.codexErrorInfo));
     let errorMessage = turnState.error?.message ?? null;
     if (usageLimitReached && !/usage limit/i.test(errorMessage)) {
