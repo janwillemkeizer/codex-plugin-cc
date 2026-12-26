@@ -1,5 +1,4 @@
 /**
- * @typedef {Error & { data?: unknown, rpcCode?: number }} ProtocolError
  * @typedef {import("./app-server-protocol").AppServerMethod} AppServerMethod
  * @typedef {import("./app-server-protocol").AppServerNotification} AppServerNotification
  * @typedef {import("./app-server-protocol").AppServerNotificationHandler} AppServerNotificationHandler
@@ -32,15 +31,6 @@ const CAPABILITIES = {
     "item/reasoning/textDelta"
   ]
 };
-
-function createProtocolError(message, data) {
-  const error = /** @type {ProtocolError} */ (new Error(message));
-  error.data = data;
-  if (data?.code !== undefined) {
-    error.rpcCode = data.code;
-  }
-  return error;
-}
 
 /**
  * Talks JSON-RPC to a `codex app-server` child of this process. The child reads its requests from
@@ -109,7 +99,7 @@ export class CodexAppServerClient {
     try {
       message = JSON.parse(line);
     } catch (error) {
-      this.handleExit(createProtocolError(`Failed to parse codex app-server JSONL: ${error.message}`, { line }));
+      this.handleExit(new Error(`Failed to parse codex app-server JSONL: ${error.message}`));
       return;
     }
 
@@ -129,7 +119,7 @@ export class CodexAppServerClient {
       this.pending.delete(message.id);
 
       if (message.error) {
-        pending.reject(createProtocolError(message.error.message ?? `codex app-server ${pending.method} failed.`, message.error));
+        pending.reject(new Error(message.error.message ?? `codex app-server ${pending.method} failed.`));
       } else {
         pending.resolve(message.result ?? {});
       }
@@ -179,7 +169,7 @@ export class CodexAppServerClient {
       const detail =
         code === 0
           ? null
-          : createProtocolError(
+          : new Error(
               `codex app-server exited unexpectedly (${signal ? `signal ${signal}` : `exit ${code}`}).${stderr ? `\n${stderr}` : ""}`
             );
       this.handleExit(detail);
