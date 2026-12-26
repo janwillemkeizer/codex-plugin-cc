@@ -30,7 +30,7 @@ import { readOutput } from "./process.mjs";
 const SERVICE_NAME = "claude_code_codex_plugin";
 const USAGE_ANSWER_TIMEOUT_MS = 3000;
 // The errors that mean the account or its budget has no usage left.
-const USAGE_LIMIT_ERRORS = new Set([
+export const USAGE_LIMIT_ERRORS = new Set([
   "usageLimitExceeded",
   "sessionBudgetExceeded",
   "apiKeySpendLimitExceeded",

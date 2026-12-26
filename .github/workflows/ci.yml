@@ -37,11 +37,11 @@ jobs:
       - name: Check manifest versions
         run: npm run check-version
 
-      - name: Run test suite
-        run: npm test
-
       - name: Type-check against the Codex CLI's protocol
         run: npm run build
+
+      - name: Run test suite
+        run: npm test
 
   merge-dependabot:
     name: Merge a green Dependabot update
