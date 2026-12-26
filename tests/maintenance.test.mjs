@@ -515,28 +515,23 @@ test("nothing is run while another review holds the lock, and that lock is left 
   assert.equal(fs.existsSync(`${statePath}.lock`), true);
 });
 
-test("a lock older than ten minutes is taken over", () => {
-  const statePath = newStatePath();
-  fs.mkdirSync(`${statePath}.lock`);
-  const elevenMinutesAgo = later(-11 * 60 * 1000);
-  fs.utimesSync(`${statePath}.lock`, elevenMinutesAgo, elevenMinutesAgo);
+for (const { title, minutesOld, commandsRun, lockLeft } of [
+  { title: "a lock older than ten minutes is taken over", minutesOld: 11, commandsRun: ["update-codex-cli"], lockLeft: false },
+  { title: "a lock of nine minutes old is still another review's", minutesOld: 9, commandsRun: [], lockLeft: true }
+]) {
+  test(title, () => {
+    const statePath = newStatePath();
+    const lockPath = `${statePath}.lock`;
+    const takenAt = later(-minutesOld * 60 * 1000);
+    fs.mkdirSync(lockPath);
+    fs.utimesSync(lockPath, takenAt, takenAt);
 
-  const { commands } = carryOut({ codexCli: "0.180.0" }, { statePath, now: NOW });
+    const { commands } = carryOut({ codexCli: "0.180.0" }, { statePath, now: NOW });
 
-  assert.deepEqual(commands, ["update-codex-cli"]);
-  assert.equal(fs.existsSync(`${statePath}.lock`), false);
-});
-
-test("a lock of nine minutes old is still another review's", () => {
-  const statePath = newStatePath();
-  fs.mkdirSync(`${statePath}.lock`);
-  const nineMinutesAgo = later(-9 * 60 * 1000);
-  fs.utimesSync(`${statePath}.lock`, nineMinutesAgo, nineMinutesAgo);
-
-  const { commands } = carryOut({ codexCli: "0.180.0" }, { statePath, now: NOW });
-
-  assert.deepEqual(commands, []);
-});
+    assert.deepEqual(commands, commandsRun);
+    assert.equal(fs.existsSync(lockPath), lockLeft);
+  });
+}
 
 test("the lock is released when an update command throws, and the review goes on", () => {
   const { notices, lockPath } = carryOut(
