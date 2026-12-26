@@ -25,9 +25,9 @@ function normalizeArgv(argv) {
   return argv.length === 1 ? splitRawArgumentString(argv[0]) : argv;
 }
 
-function buildPrompt(context, focusText) {
+function buildPrompt(target, context, focusText) {
   return interpolateTemplate(loadPromptTemplate(ROOT_DIR, "adversarial-review"), {
-    TARGET_LABEL: context.target.label,
+    TARGET_LABEL: target.label,
     USER_FOCUS: focusText || "No extra focus provided.",
     REVIEW_COLLECTION_GUIDANCE: context.collectionGuidance,
     REVIEW_INPUT: context.content
@@ -67,8 +67,8 @@ async function handleAdversarialReview(argv) {
   });
   const target = resolveReviewTarget(cwd, { base: options.base, scope: options.scope });
   const context = collectReviewContext(repoRoot, target);
-  const result = await runReviewTurn(context.repoRoot, {
-    prompt: buildPrompt(context, focusText),
+  const result = await runReviewTurn(repoRoot, {
+    prompt: buildPrompt(target, context, focusText),
     model: options.model,
     outputSchema: readJsonFile(REVIEW_SCHEMA),
     onProgress: options.json ? null : (message) => process.stderr.write(`[codex] ${message}\n`)
@@ -102,7 +102,7 @@ async function handleAdversarialReview(argv) {
       target,
       threadId: result.threadId,
       context: {
-        repoRoot: context.repoRoot,
+        repoRoot,
         branch: context.branch,
         summary: context.summary
       },
@@ -128,7 +128,7 @@ async function handleAdversarialReview(argv) {
       ? `# Codex ${REVIEW_NAME}\n\n${result.errorMessage}\n`
       : renderReviewResult(parsed, {
           reviewLabel: REVIEW_NAME,
-          targetLabel: context.target.label,
+          targetLabel: target.label,
           reasoningSummary: result.reasoningSummary
         });
     // The result is on screen before an update starts.

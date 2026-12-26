@@ -196,9 +196,7 @@ export function collectReviewContext(repoRoot, target) {
   }
 
   return {
-    repoRoot,
     branch: currentBranch,
-    target,
     collectionGuidance: buildCollectionGuidance(diffs),
     ...details
   };
