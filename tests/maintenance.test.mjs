@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
-import { initGitRepo, makeTempDir, run, runAsync } from "./helpers.mjs";
+import { makeGitRepo, makeTempDir, runAsync } from "./helpers.mjs";
 import * as maintenance from "../plugins/codex/scripts/lib/maintenance.mjs";
 import {
   buildNotices,
@@ -300,14 +300,10 @@ async function withSources(answers, fn) {
 // The update commands of a test only write to its own folders: `update-codex-cli` and
 // `update-plugin` do not exist, so a test that runs one by mistake changes nothing.
 function makeReviewSetup(base, behavior = "review-ok", options = {}) {
-  const repo = makeTempDir();
+  const repo = makeGitRepo({ "README.md": "hello\n" });
   const binDir = makeTempDir();
   const stateDir = makeTempDir();
   installFakeCodex(binDir, behavior);
-  initGitRepo(repo);
-  fs.writeFileSync(path.join(repo, "README.md"), "hello\n");
-  run("git", ["add", "README.md"], { cwd: repo });
-  run("git", ["commit", "-m", "init"], { cwd: repo });
   fs.writeFileSync(path.join(repo, "README.md"), "hello again\n");
 
   const configPath = path.join(stateDir, "config.json");

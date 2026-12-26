@@ -5,20 +5,15 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
-import { initGitRepo, makeTempDir, processesMentioning, run, runAsync, waitFor } from "./helpers.mjs";
+import { makeGitRepo, makeTempDir, processesMentioning, run, runAsync, waitFor } from "./helpers.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = path.join(ROOT, "plugins", "codex", "scripts", "codex-companion.mjs");
 
 function makeRepoWithChange(behavior) {
-  const repo = makeTempDir();
+  const repo = makeGitRepo({ "src/app.js": "export const value = items[0];\n" });
   const binDir = makeTempDir();
   installFakeCodex(binDir, behavior);
-  initGitRepo(repo);
-  fs.mkdirSync(path.join(repo, "src"));
-  fs.writeFileSync(path.join(repo, "src", "app.js"), "export const value = items[0];\n");
-  run("git", ["add", "src/app.js"], { cwd: repo });
-  run("git", ["commit", "-m", "init"], { cwd: repo });
   fs.writeFileSync(path.join(repo, "src", "app.js"), "export const value = items[0].id;\n");
   return { repo, binDir, env: buildEnv(binDir) };
 }
@@ -120,16 +115,13 @@ test("adversarial review passes the focus text and the model to Codex", () => {
 });
 
 test("adversarial review asks Codex to inspect larger diffs itself", () => {
-  const repo = makeTempDir();
+  const repo = makeGitRepo({
+    "src/a.js": 'export const value = "a.js-v1";\n',
+    "src/b.js": 'export const value = "b.js-v1";\n',
+    "src/c.js": 'export const value = "c.js-v1";\n'
+  });
   const binDir = makeTempDir();
   installFakeCodex(binDir);
-  initGitRepo(repo);
-  fs.mkdirSync(path.join(repo, "src"));
-  for (const name of ["a.js", "b.js", "c.js"]) {
-    fs.writeFileSync(path.join(repo, "src", name), `export const value = "${name}-v1";\n`);
-  }
-  run("git", ["add", "src/a.js", "src/b.js", "src/c.js"], { cwd: repo });
-  run("git", ["commit", "-m", "init"], { cwd: repo });
   fs.writeFileSync(path.join(repo, "src", "a.js"), 'export const value = "PROMPT_SELF_COLLECT_A";\n');
   fs.writeFileSync(path.join(repo, "src", "b.js"), 'export const value = "PROMPT_SELF_COLLECT_B";\n');
   fs.writeFileSync(path.join(repo, "src", "c.js"), 'export const value = "PROMPT_SELF_COLLECT_C";\n');
