@@ -25,6 +25,23 @@ export function initGitRepo(cwd) {
   run("git", ["config", "tag.gpgsign", "false"], { cwd });
 }
 
+export function commitFiles(cwd, files, message) {
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(cwd, name)), { recursive: true });
+    fs.writeFileSync(path.join(cwd, name), content);
+  }
+  run("git", ["add", ...Object.keys(files)], { cwd });
+  run("git", ["commit", "-m", message], { cwd });
+}
+
+/** A repository on `main` with one commit that holds `files`, given as path and content. */
+export function makeGitRepo(files) {
+  const cwd = makeTempDir();
+  initGitRepo(cwd);
+  commitFiles(cwd, files, "init");
+  return cwd;
+}
+
 export function runAsync(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd: options.cwd, env: options.env });
