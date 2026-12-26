@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { parseArgs } from "node:util";
 
 const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
@@ -67,42 +68,8 @@ function usage() {
     "Options:",
     "  --check       Verify manifest versions. Uses package.json when version is omitted.",
     "  --root <dir>  Run against a different repository root.",
-    "  --help       Print this help."
+    "  --help        Print this help."
   ].join("\n");
-}
-
-function parseArgs(argv) {
-  const options = {
-    check: false,
-    root: process.cwd(),
-    version: null
-  };
-
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-
-    if (arg === "--check") {
-      options.check = true;
-    } else if (arg === "--root") {
-      const root = argv[i + 1];
-      if (!root) {
-        throw new Error("--root requires a directory.");
-      }
-      options.root = root;
-      i += 1;
-    } else if (arg === "--help" || arg === "-h") {
-      options.help = true;
-    } else if (arg.startsWith("-")) {
-      throw new Error(`Unknown option: ${arg}`);
-    } else if (options.version) {
-      throw new Error(`Unexpected extra argument: ${arg}`);
-    } else {
-      options.version = arg;
-    }
-  }
-
-  options.root = path.resolve(options.root);
-  return options;
 }
 
 function validateVersion(version) {
@@ -131,15 +98,6 @@ function readJson(root, file) {
 function writeJson(root, file, json) {
   const filePath = path.join(root, file);
   fs.writeFileSync(filePath, `${JSON.stringify(json, null, 2)}\n`);
-}
-
-function readPackageVersion(root) {
-  const packageJson = readJson(root, "package.json");
-  if (typeof packageJson.version !== "string") {
-    throw new Error("package.json version must be a string.");
-  }
-  validateVersion(packageJson.version);
-  return packageJson.version;
 }
 
 function checkVersions(root, expectedVersion) {
@@ -179,13 +137,23 @@ function bumpVersion(root, version) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2));
+  const { values: options, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      check: { type: "boolean" },
+      root: { type: "string", default: "." },
+      help: { type: "boolean", short: "h" }
+    }
+  });
   if (options.help) {
     console.log(usage());
     return;
   }
+  if (positionals.length > 1) {
+    throw new Error(`Unexpected extra argument: ${positionals[1]}`);
+  }
 
-  const version = options.version ?? (options.check ? readPackageVersion(options.root) : null);
+  const version = positionals[0] ?? (options.check ? readJson(options.root, "package.json").version : null);
   if (!version) {
     throw new Error(`Missing version.\n\n${usage()}`);
   }
