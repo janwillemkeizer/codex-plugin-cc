@@ -11,7 +11,7 @@ const SUBAGENT_BEHAVIORS = ["with-subagent", "with-late-subagent-message", "with
 
 function loadState() {
   if (!fs.existsSync(STATE_PATH)) {
-    return { nextThreadId: 1, nextTurnId: 1, appServerStarts: 0, lastTurnStart: null };
+    return { nextThreadId: 1, nextTurnId: 1, lastTurnStart: null };
   }
   return JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
 }
@@ -198,9 +198,7 @@ if (args[0] !== "app-server") {
   process.exit(1);
 }
 
-const bootState = loadState();
-bootState.appServerStarts += 1;
-saveState(bootState);
+saveState(loadState());
 
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (!line.trim()) {
@@ -240,10 +238,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       const threadId = message.params.threadId;
       const turnId = "turn_" + state.nextTurnId++;
       state.lastTurnStart = {
-        threadId,
-        turnId,
-        model: message.params.model ?? null,
-        outputSchema: message.params.outputSchema ?? null,
+        model: message.params.model,
         prompt: message.params.input.map((item) => item.text).join("\n")
       };
       saveState(state);
