@@ -43,56 +43,11 @@ export function parseArgs(argv, { valueOptions, booleanOptions, aliasMap }) {
   return { options, positionals };
 }
 
+// A quote opens a group only around a whole word or option value, so the apostrophe in "what's" is text.
+const WORD = /(--[^\s=]+=)?(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')(?=\s|$)|(?:\\\s|\S)+/gs;
+
 export function splitRawArgumentString(raw) {
-  const tokens = [];
-  let current = "";
-  let quote = null;
-  let escaping = false;
-
-  for (const character of raw) {
-    if (escaping) {
-      current += character;
-      escaping = false;
-      continue;
-    }
-
-    if (character === "\\") {
-      escaping = true;
-      continue;
-    }
-
-    if (quote) {
-      if (character === quote) {
-        quote = null;
-      } else {
-        current += character;
-      }
-      continue;
-    }
-
-    if (character === "'" || character === "\"") {
-      quote = character;
-      continue;
-    }
-
-    if (/\s/.test(character)) {
-      if (current) {
-        tokens.push(current);
-        current = "";
-      }
-      continue;
-    }
-
-    current += character;
-  }
-
-  if (escaping) {
-    current += "\\";
-  }
-
-  if (current) {
-    tokens.push(current);
-  }
-
-  return tokens;
+  return Array.from(raw.matchAll(WORD), ([word, option = "", double, single]) =>
+    `${option}${double ?? single ?? word}`.replace(/\\([\\"'\s])/g, "$1")
+  );
 }
