@@ -6,58 +6,19 @@ import { parseArgs } from "node:util";
 
 const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
-const TOP_LEVEL_VERSION = {
-  label: "version",
-  get: (json) => json.version,
-  set: (json, version) => {
-    json.version = version;
+// Per file, the objects that hold the version, by the name a report gives them.
+const TARGETS = {
+  "package.json": { "version": (json) => json },
+  "package-lock.json": {
+    "version": (json) => json,
+    "packages[\"\"].version": (json) => json.packages?.[""]
+  },
+  "plugins/codex/.claude-plugin/plugin.json": { "version": (json) => json },
+  ".claude-plugin/marketplace.json": {
+    "metadata.version": (json) => json.metadata,
+    "plugins[codex].version": (json) => json.plugins?.find((entry) => entry?.name === "codex")
   }
 };
-
-const TARGETS = [
-  {
-    file: "package.json",
-    values: [TOP_LEVEL_VERSION]
-  },
-  {
-    file: "package-lock.json",
-    values: [
-      TOP_LEVEL_VERSION,
-      {
-        label: "packages[\"\"].version",
-        get: (json) => json.packages?.[""]?.version,
-        set: (json, version) => {
-          requireObject(json.packages?.[""], "package-lock.json packages[\"\"]");
-          json.packages[""].version = version;
-        }
-      }
-    ]
-  },
-  {
-    file: "plugins/codex/.claude-plugin/plugin.json",
-    values: [TOP_LEVEL_VERSION]
-  },
-  {
-    file: ".claude-plugin/marketplace.json",
-    values: [
-      {
-        label: "metadata.version",
-        get: (json) => json.metadata?.version,
-        set: (json, version) => {
-          requireObject(json.metadata, ".claude-plugin/marketplace.json metadata");
-          json.metadata.version = version;
-        }
-      },
-      {
-        label: "plugins[codex].version",
-        get: (json) => findMarketplacePlugin(json).version,
-        set: (json, version) => {
-          findMarketplacePlugin(json).version = version;
-        }
-      }
-    ]
-  }
-];
 
 function usage() {
   return [
@@ -78,18 +39,6 @@ function validateVersion(version) {
   }
 }
 
-function requireObject(value, label) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Expected ${label} to be an object.`);
-  }
-}
-
-function findMarketplacePlugin(json) {
-  const plugin = json.plugins?.find((entry) => entry?.name === "codex");
-  requireObject(plugin, ".claude-plugin/marketplace.json plugins[codex]");
-  return plugin;
-}
-
 function readJson(root, file) {
   const filePath = path.join(root, file);
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -103,12 +52,12 @@ function writeJson(root, file, json) {
 function checkVersions(root, expectedVersion) {
   const mismatches = [];
 
-  for (const target of TARGETS) {
-    const json = readJson(root, target.file);
-    for (const value of target.values) {
-      const actual = value.get(json);
+  for (const [file, holders] of Object.entries(TARGETS)) {
+    const json = readJson(root, file);
+    for (const [label, holder] of Object.entries(holders)) {
+      const actual = holder(json)?.version;
       if (actual !== expectedVersion) {
-        mismatches.push(`${target.file} ${value.label}: expected ${expectedVersion}, found ${actual ?? "<missing>"}`);
+        mismatches.push(`${file} ${label}: expected ${expectedVersion}, found ${actual ?? "<missing>"}`);
       }
     }
   }
@@ -119,17 +68,21 @@ function checkVersions(root, expectedVersion) {
 function bumpVersion(root, version) {
   const changedFiles = [];
 
-  for (const target of TARGETS) {
-    const json = readJson(root, target.file);
+  for (const [file, holders] of Object.entries(TARGETS)) {
+    const json = readJson(root, file);
     const before = JSON.stringify(json);
 
-    for (const value of target.values) {
-      value.set(json, version);
+    for (const [label, holder] of Object.entries(holders)) {
+      const object = holder(json);
+      if (!object) {
+        throw new Error(`${file} has no place for ${label}.`);
+      }
+      object.version = version;
     }
 
     if (JSON.stringify(json) !== before) {
-      writeJson(root, target.file, json);
-      changedFiles.push(target.file);
+      writeJson(root, file, json);
+      changedFiles.push(file);
     }
   }
 
