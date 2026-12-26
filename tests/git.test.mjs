@@ -225,3 +225,17 @@ test("a new file is sent along up to 24 KiB, and a larger one is named with its 
   assert.match(content, /### at-limit\.txt\n```\naaa/);
   assert.match(content, /### too-large\.txt\n\(skipped: 24577 bytes exceeds 24576 byte limit\)/);
 });
+
+test("a user who has git always write colours sends none of them to Codex", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  run("git", ["config", "color.ui", "always"], { cwd });
+  run("git", ["checkout", "-q", "-b", "feature"], { cwd });
+  commitFiles(cwd, { "app.js": "console.log('v2');\n" }, "change");
+  const branch = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+  fs.writeFileSync(path.join(cwd, "app.js"), "console.log('v3');\n");
+  const workingTree = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+
+  assert.match(branch.content, /\n\+console\.log\('v2'\);/);
+  assert.match(workingTree.content, /\n\+console\.log\('v3'\);/);
+  assert.ok(!`${branch.content}${workingTree.content}`.includes("\u001b"));
+});

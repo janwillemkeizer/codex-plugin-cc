@@ -9,12 +9,15 @@ const MAX_UNTRACKED_TOTAL_BYTES = 256 * 1024;
 const MAX_INLINE_FILES = 2;
 const MAX_INLINE_DIFF_BYTES = 256 * 1024;
 
+// Codex reads the output, so the colours a user has switched on for good stay out of it.
+const NO_COLOR = ["-c", "color.ui=false"];
+
 function git(cwd, args) {
-  return runCommand("git", args, { cwd });
+  return runCommand("git", [...NO_COLOR, ...args], { cwd });
 }
 
 function gitChecked(cwd, args, options = {}) {
-  return runCommandChecked("git", args, { cwd, ...options });
+  return runCommandChecked("git", [...NO_COLOR, ...args], { cwd, ...options });
 }
 
 // With -z git prints each path as it is; without it a path with an accent or a quote comes escaped.
