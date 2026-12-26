@@ -8,13 +8,13 @@ const MAX_UNTRACKED_BYTES = 24 * 1024;
 const MAX_INLINE_FILES = 2;
 const MAX_INLINE_DIFF_BYTES = 256 * 1024;
 
-// Git is directly executable on Windows. Repository-derived arguments must never pass through a shell.
-function git(cwd, args, options = {}) {
-  return runCommand("git", args, { cwd, ...options, shell: false });
+// runCommand starts git without a shell, so repository-derived arguments reach it literally.
+function git(cwd, args) {
+  return runCommand("git", args, { cwd });
 }
 
 function gitChecked(cwd, args, options = {}) {
-  return runCommandChecked("git", args, { cwd, ...options, shell: false });
+  return runCommandChecked("git", args, { cwd, ...options });
 }
 
 function gitLines(cwd, args) {
