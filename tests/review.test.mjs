@@ -112,7 +112,7 @@ test("adversarial review accepts its arguments as one quoted string", () => {
   assert.match(state.lastTurnStart.prompt, /branch diff against main/i);
 });
 
-test("adversarial review passes the change, the focus text and the model to Codex", () => {
+test("adversarial review passes the change, the focus text, the model and the shape of the answer to Codex", () => {
   const { repo, binDir, env } = makeRepoWithChange();
 
   const result = run("node", [SCRIPT, "adversarial-review", "--model", "gpt-test", "look", "for", "race", "conditions"], {
@@ -127,6 +127,8 @@ test("adversarial review passes the change, the focus text and the model to Code
   assert.match(state.lastTurnStart.prompt, /primary evidence/);
   assert.match(state.lastTurnStart.prompt, /\+export const value = items\[0\]\.id;/);
   assert.equal(state.lastTurnStart.model, "gpt-test");
+  const schema = path.join(ROOT, "plugins", "codex", "schemas", "review-output.schema.json");
+  assert.deepEqual(state.lastTurnStart.outputSchema, JSON.parse(fs.readFileSync(schema, "utf8")));
 });
 
 test("adversarial review rejects a staged-only scope", () => {
