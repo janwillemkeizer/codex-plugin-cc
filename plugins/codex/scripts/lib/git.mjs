@@ -17,8 +17,8 @@ function gitChecked(cwd, args, options = {}) {
   return runCommandChecked("git", args, { cwd, ...options, shell: false });
 }
 
-function listUniqueFiles(...groups) {
-  return [...new Set(groups.flat().filter(Boolean))].sort();
+function gitLines(cwd, args) {
+  return gitChecked(cwd, args).stdout.trim().split("\n").filter(Boolean);
 }
 
 // Returns each command's output, or null as soon as together they exceed the inline limit.
@@ -85,9 +85,9 @@ function getCurrentBranch(cwd) {
 }
 
 function getWorkingTreeState(cwd) {
-  const staged = gitChecked(cwd, ["diff", "--cached", "--name-only"]).stdout.trim().split("\n").filter(Boolean);
-  const unstaged = gitChecked(cwd, ["diff", "--name-only"]).stdout.trim().split("\n").filter(Boolean);
-  const untracked = gitChecked(cwd, ["ls-files", "--others", "--exclude-standard"]).stdout.trim().split("\n").filter(Boolean);
+  const staged = gitLines(cwd, ["diff", "--cached", "--name-only"]);
+  const unstaged = gitLines(cwd, ["diff", "--name-only"]);
+  const untracked = gitLines(cwd, ["ls-files", "--others", "--exclude-standard"]);
 
   return {
     staged,
@@ -215,7 +215,7 @@ export function collectReviewContext(repoRoot, target) {
 
   if (target.mode === "working-tree") {
     const state = getWorkingTreeState(repoRoot);
-    const changedFiles = listUniqueFiles(state.staged, state.unstaged, state.untracked);
+    const changedFiles = [...new Set([...state.staged, ...state.unstaged, ...state.untracked])].sort();
     const diffs = readInlineDiffs(repoRoot, [
       ["diff", "--cached", "--binary", "--no-ext-diff", "--submodule=diff"],
       ["diff", "--binary", "--no-ext-diff", "--submodule=diff"]
@@ -226,7 +226,7 @@ export function collectReviewContext(repoRoot, target) {
     const { baseRef } = target;
     const mergeBase = gitChecked(repoRoot, ["merge-base", "HEAD", baseRef]).stdout.trim();
     const commitRange = `${mergeBase}..HEAD`;
-    const changedFiles = gitChecked(repoRoot, ["diff", "--name-only", commitRange]).stdout.trim().split("\n").filter(Boolean);
+    const changedFiles = gitLines(repoRoot, ["diff", "--name-only", commitRange]);
     const diffs = readInlineDiffs(repoRoot, [["diff", "--binary", "--no-ext-diff", "--submodule=diff", commitRange]]);
     includeDiff = diffs !== null && changedFiles.length <= MAX_INLINE_FILES;
     details = collectBranchContext(repoRoot, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs: includeDiff ? diffs : null });
