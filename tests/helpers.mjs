@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { text as readText } from "node:stream/consumers";
 
 export function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "codex-plugin-test-"));
@@ -36,23 +38,15 @@ export function makeGitRepo(files) {
   return cwd;
 }
 
-export function runAsync(command, args, options = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: options.cwd, env: options.env });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk;
-    });
-    child.on("error", reject);
-    child.on("close", (status, signal) => resolve({ status, signal, stdout, stderr }));
-    options.onSpawn?.(child);
-  });
+export async function runAsync(command, args, { onSpawn, ...options } = {}) {
+  const child = spawn(command, args, options);
+  onSpawn?.(child);
+  const [stdout, stderr, [status, signal]] = await Promise.all([
+    readText(child.stdout),
+    readText(child.stderr),
+    once(child, "close")
+  ]);
+  return { status, signal, stdout, stderr };
 }
 
 export function processesMentioning(text) {
