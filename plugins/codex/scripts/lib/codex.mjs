@@ -25,7 +25,7 @@
  * }} TurnCaptureState
  */
 import { CodexAppServerClient } from "./app-server.mjs";
-import { binaryAvailable } from "./process.mjs";
+import { readOutput } from "./process.mjs";
 
 const SERVICE_NAME = "claude_code_codex_plugin";
 const USAGE_ANSWER_TIMEOUT_MS = 3000;
@@ -383,9 +383,12 @@ async function readUsageLimit(client) {
   return `Codex usage limit reached: the account has no usage left${detail}. No review was started.`;
 }
 
-export function getCodexAvailability(cwd) {
-  const { available, detail } = binaryAvailable("codex", ["--version"], { cwd });
-  return { available: available && binaryAvailable("codex", ["app-server", "--help"], { cwd }).available, detail };
+export function readCodexVersion(cwd) {
+  return readOutput("codex", ["--version"], { cwd });
+}
+
+export function hasAppServer(cwd) {
+  return readOutput("codex", ["app-server", "--help"], { cwd }) !== null;
 }
 
 /**

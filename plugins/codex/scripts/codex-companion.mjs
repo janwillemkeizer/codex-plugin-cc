@@ -6,7 +6,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { parseArgs, splitRawArgumentString } from "./lib/args.mjs";
-import { getCodexAvailability, parseStructuredOutput, runReviewTurn } from "./lib/codex.mjs";
+import { hasAppServer, parseStructuredOutput, readCodexVersion, runReviewTurn } from "./lib/codex.mjs";
 import { readJsonFile } from "./lib/fs.mjs";
 import { collectReviewContext, ensureGitRepository, resolveReviewTarget } from "./lib/git.mjs";
 import { carryOutMaintenance, checkMaintenance } from "./lib/maintenance.mjs";
@@ -53,15 +53,15 @@ async function handleAdversarialReview(argv) {
   const cwd = path.resolve(options.cwd ?? "");
   const focusText = positionals.join(" ").trim();
 
-  const codex = getCodexAvailability(cwd);
-  if (!codex.available) {
+  const codexVersionText = readCodexVersion(cwd);
+  if (codexVersionText === null || !hasAppServer(cwd)) {
     throw new Error("Codex CLI is not installed or is missing its app-server. Install it with `npm install -g @openai/codex`.");
   }
   const repoRoot = ensureGitRepository(cwd);
 
   const lookups = new AbortController();
   const maintenance = checkMaintenance({
-    codexVersionText: codex.detail,
+    codexVersionText,
     pluginVersion: readJsonFile(PLUGIN_MANIFEST).version,
     signal: lookups.signal
   });
@@ -89,7 +89,7 @@ async function handleAdversarialReview(argv) {
     }
     return carryOutMaintenance(work, {
       reviewStartedAt,
-      readCodexVersion: () => getCodexAvailability(cwd).detail,
+      readCodexVersion: () => readCodexVersion(cwd),
       // Claude Code keeps each installed version of the plugin in a folder of its own.
       pluginInstalled: (version) => fs.existsSync(path.join(ROOT_DIR, "..", version, ".claude-plugin", "plugin.json"))
     });

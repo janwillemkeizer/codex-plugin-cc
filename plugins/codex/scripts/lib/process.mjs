@@ -17,16 +17,10 @@ export function runCommandChecked(command, args, options) {
   return result;
 }
 
-export function binaryAvailable(command, versionArgs, options) {
-  const result = runCommand(command, versionArgs, options);
-  if (result.error) {
-    return { available: false, detail: result.error.message };
-  }
-  if (result.status !== 0) {
-    const detail = result.stderr.trim() || result.stdout.trim() || `exit ${result.status}`;
-    return { available: false, detail };
-  }
-  return { available: true, detail: result.stdout.trim() || result.stderr.trim() || "ok" };
+// What the command wrote, or null when it failed: the text of a failure is no answer.
+export function readOutput(command, args, options) {
+  const result = runCommand(command, args, options);
+  return result.status === 0 ? result.stdout.trim() || result.stderr.trim() : null;
 }
 
 function formatCommandFailure(command, args, result) {

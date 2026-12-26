@@ -635,6 +635,22 @@ test("a failing update leaves the review's result and exit status as they are", 
   ]);
 });
 
+test("a Codex CLI that an update broke is not reported as updated to the Node version in its crash", async (t) => {
+  const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  let update;
+  const { repo, env } = makeReviewSetup(base, {
+    mode: "on",
+    codexUpdate: (binDir) => (update = `printf '#!/usr/bin/env node\\nthrow new Error("broken install");\\n' > "${binDir}/codex"`)
+  });
+
+  const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).maintenance, [
+    `Codex CLI 0.177.4 is installed and 0.180.0 is available. The update ran and the installed version cannot be read: ${update}`
+  ]);
+});
+
 test("a review without usage left runs no update", async (t) => {
   const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
   const { repo, env, stateDir } = makeReviewSetup(base, { behavior: "usage-exhausted", mode: "on", codexUpdate: WRITE_CLI_UPDATE });
