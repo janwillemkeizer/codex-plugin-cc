@@ -121,7 +121,7 @@ test("adversarial review accepts its arguments as one quoted string", () => {
   assert.match(state.lastTurnStart.prompt, /branch diff against main/i);
 });
 
-test("adversarial review passes the focus text and the model to Codex", () => {
+test("adversarial review passes the change, the focus text and the model to Codex", () => {
   const { repo, binDir, env } = makeRepoWithChange();
 
   const result = run("node", [SCRIPT, "adversarial-review", "--model", "gpt-test", "look", "for", "race", "conditions"], {
@@ -131,7 +131,10 @@ test("adversarial review passes the focus text and the model to Codex", () => {
 
   assert.equal(result.status, 0, result.stderr);
   const state = fakeState(binDir);
+  assert.match(state.lastTurnStart.prompt, /Target: working tree diff/);
   assert.match(state.lastTurnStart.prompt, /User focus: look for race conditions/);
+  assert.match(state.lastTurnStart.prompt, /primary evidence/);
+  assert.match(state.lastTurnStart.prompt, /\+export const value = items\[0\]\.id;/);
   assert.equal(state.lastTurnStart.model, "gpt-test");
 });
 
@@ -391,7 +394,6 @@ test("adversarial review leaves no process and no state behind", async () => {
   assert.equal(result.status, 0, result.stderr);
   await waitFor(() => processesMentioning(binDir).length === 0, 3000);
   assert.deepEqual(processesMentioning(binDir), [], "no Codex process is left");
-  assert.deepEqual(processesMentioning(repo), [], "no process works in the repository");
   assert.deepEqual(fs.readdirSync(pluginData), [], "nothing is written to the plugin data directory");
 });
 

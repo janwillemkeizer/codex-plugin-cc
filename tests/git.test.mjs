@@ -47,13 +47,13 @@ test("default branch names with special characters are passed to git literally",
 
 test("resolveReviewTarget honors explicit base overrides", () => {
   const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
-  run("git", ["checkout", "-b", "feature/test"], { cwd });
-  commitFiles(cwd, { "app.js": "console.log('v2');\n" }, "change");
+  run("git", ["branch", "release"], { cwd });
+  fs.writeFileSync(path.join(cwd, "app.js"), "console.log('v2');\n");
 
-  const target = resolveReviewTarget(cwd, { base: "main" });
+  const target = resolveReviewTarget(cwd, { base: "release" });
 
   assert.equal(target.mode, "branch");
-  assert.equal(target.baseRef, "main");
+  assert.equal(target.baseRef, "release");
 });
 
 test("resolveReviewTarget requires an explicit base when no default branch can be inferred", () => {
