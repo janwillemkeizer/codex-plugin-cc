@@ -389,6 +389,7 @@ for (const [title, behavior] of [
   ["adversarial review completes when only the subagent's turn is reported as completed", "with-subagent-no-main-turn-completed"],
   ["adversarial review waits for a subagent that is slower than the main thread", "with-slow-subagent"],
   ["messages of another thread or an earlier turn are not taken for the review", "beside-another-turn"],
+  ["adversarial review ends when Codex closes its stderr before it exits", "closes-stderr-first"],
   ["an error Codex retries does not end the review", "retried-error"],
   ["an error on a subagent's thread does not end the review", "subagent-error"]
 ]) {
@@ -401,6 +402,27 @@ for (const [title, behavior] of [
     assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
   });
 }
+
+test("adversarial review fails with what Codex wrote last when it crashes", () => {
+  const { repo, env } = makeRepoWithChange("dies-with-a-reason");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, "codex app-server exited unexpectedly (exit 3).\npanicked at core.rs\n");
+});
+
+test("a process that keeps the stderr of a crashed Codex open does not hold back the review", () => {
+  const { repo, env } = makeRepoWithChange("dies-with-a-reason-too-late");
+
+  const started = Date.now();
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+  const elapsed = Date.now() - started;
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, "codex app-server exited unexpectedly (exit 3).\n");
+  assert.ok(elapsed < 3500, `returned after ${elapsed} ms; the process holds on for 4000 ms`);
+});
 
 test("adversarial review fails with the reason when Codex refuses to start", () => {
   const { repo, env } = makeRepoWithChange("refuses-thread");

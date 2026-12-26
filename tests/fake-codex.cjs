@@ -4,6 +4,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
+const { spawn } = require("node:child_process");
 
 const STATE_PATH = path.join(__dirname, "fake-codex-state.json");
 const BEHAVIOR = JSON.parse(fs.readFileSync(path.join(__dirname, "fake-codex-config.json"), "utf8")).behavior;
@@ -250,6 +251,13 @@ if (BEHAVIOR === "does-not-stop") {
   setTimeout(() => process.exit(), 12000);
 }
 
+if (BEHAVIOR === "closes-stderr-first") {
+  process.stdin.on("end", () => {
+    fs.closeSync(2);
+    setTimeout(() => {}, 30);
+  });
+}
+
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
   if (message.id === "approval-1") {
@@ -305,6 +313,13 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         prompt: message.params.input.map((item) => item.text).join("\n")
       };
       saveState();
+      if (BEHAVIOR.startsWith("dies-with-a-reason")) {
+        // A process that Codex started still holds its stderr: it writes the reason, or never lets go.
+        const script = BEHAVIOR.endsWith("too-late") ? "sleep 4" : "sleep 0.1; echo panicked at core.rs >&2";
+        spawn("sh", ["-c", script], { stdio: ["ignore", "ignore", "inherit"], detached: true });
+        setTimeout(() => process.exit(3), 30);
+        break;
+      }
       const accept = () => send({ id: message.id, result: { turn: buildTurn(turnId) } });
       if (BEHAVIOR === "dies-mid-turn") {
         accept();

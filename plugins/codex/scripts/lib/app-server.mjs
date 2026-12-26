@@ -7,6 +7,7 @@
  */
 import { spawn } from "node:child_process";
 import readline from "node:readline";
+import { finished } from "node:stream";
 
 import { readJsonFile } from "./fs.mjs";
 
@@ -30,6 +31,8 @@ const CAPABILITIES = {
     "item/reasoning/textDelta"
   ]
 };
+
+const OUTPUT_AFTER_EXIT_MS = 500;
 
 /**
  * Talks JSON-RPC to a `codex app-server` child of this process. The child reads its requests from
@@ -133,6 +136,14 @@ export class CodexAppServerClient {
     this.resolveExit(error);
   }
 
+  reportExit(code, signal) {
+    const stderr = this.stderr.trim();
+    const reason = signal ? `signal ${signal}` : `exit ${code}`;
+    this.handleExit(
+      code === 0 ? null : new Error(`codex app-server exited unexpectedly (${reason}).${stderr ? `\n${stderr}` : ""}`)
+    );
+  }
+
   async initialize() {
     this.proc = spawn("codex", ["app-server"], { cwd: this.cwd });
 
@@ -151,14 +162,12 @@ export class CodexAppServerClient {
     });
 
     this.proc.on("exit", (code, signal) => {
-      const stderr = this.stderr.trim();
-      const detail =
-        code === 0
-          ? null
-          : new Error(
-              `codex app-server exited unexpectedly (${signal ? `signal ${signal}` : `exit ${code}`}).${stderr ? `\n${stderr}` : ""}`
-            );
-      this.handleExit(detail);
+      // What it wrote last can still be on its way. A process it started can keep its output open.
+      const late = setTimeout(() => this.proc.stderr.destroy(), OUTPUT_AFTER_EXIT_MS);
+      finished(this.proc.stderr, () => {
+        clearTimeout(late);
+        this.reportExit(code, signal);
+      });
     });
 
     this.readline = readline.createInterface({ input: this.proc.stdout });
