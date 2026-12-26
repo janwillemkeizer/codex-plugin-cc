@@ -183,3 +183,17 @@ test("the status of the first file keeps the column that tells staged from unsta
 
   assert.ok(content.startsWith("## Git Status\n\n M app.js\n"), content);
 });
+
+test("untracked files are sent along up to a total, and named beyond it", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  for (let index = 10; index < 40; index += 1) {
+    fs.writeFileSync(path.join(cwd, `new-${index}.txt`), `${index}`.repeat(10 * 1024));
+  }
+
+  const { content, collectionGuidance } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+
+  assert.ok(content.length < 300 * 1024, `the context is ${content.length} characters`);
+  assert.match(content, /### new-10\.txt\n```\n1010/);
+  assert.match(content, /### new-39\.txt\n\(not included: read this file yourself\)/);
+  assert.match(collectionGuidance, /lightweight summary/);
+});

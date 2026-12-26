@@ -5,6 +5,7 @@ import { isProbablyText } from "./fs.mjs";
 import { runCommand, runCommandChecked } from "./process.mjs";
 
 const MAX_UNTRACKED_BYTES = 24 * 1024;
+const MAX_UNTRACKED_TOTAL_BYTES = 256 * 1024;
 const MAX_INLINE_FILES = 2;
 const MAX_INLINE_DIFF_BYTES = 256 * 1024;
 
@@ -144,6 +145,15 @@ function readUntrackedFile(absolutePath) {
   }
 }
 
+function readUntrackedFiles(cwd, files) {
+  let remainingBytes = MAX_UNTRACKED_TOTAL_BYTES;
+  return files.map((file) => {
+    const content = remainingBytes > 0 ? readUntrackedFile(path.join(cwd, file)) : "(not included: read this file yourself)";
+    remainingBytes -= Buffer.byteLength(content, "utf8");
+    return `### ${file}\n${content}`;
+  });
+}
+
 function collectWorkingTreeContext(cwd, state, changedFiles, diffs) {
   const status = gitChecked(cwd, ["status", "--short", "--untracked-files=all"]).stdout;
   const changes = diffs
@@ -153,7 +163,7 @@ function collectWorkingTreeContext(cwd, state, changedFiles, diffs) {
         formatSection("Unstaged Diff Stat", gitChecked(cwd, ["diff", "--shortstat"]).stdout),
         formatSection("Changed Files", changedFiles.join("\n"))
       ];
-  const untracked = state.untracked.map((file) => `### ${file}\n${readUntrackedFile(path.join(cwd, file))}`).join("\n\n");
+  const untracked = readUntrackedFiles(cwd, state.untracked).join("\n\n");
 
   return {
     summary: `Reviewing ${state.staged.length} staged, ${state.unstaged.length} unstaged, and ${state.untracked.length} untracked file(s).`,
