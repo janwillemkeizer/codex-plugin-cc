@@ -379,6 +379,16 @@ test("adversarial review leaves no process and no state behind", async () => {
   assert.deepEqual(fs.readdirSync(pluginData), [], "nothing is written to the plugin data directory");
 });
 
+test("an app-server that does not stop when asked to is ended, and the review is printed", () => {
+  const { repo, binDir, env } = makeRepoWithChange("does-not-stop");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
+  assert.deepEqual(processesMentioning(binDir), [], "no Codex process is left");
+});
+
 test("a review that is terminated stops its Codex app-server", async () => {
   const { repo, binDir, env } = makeRepoWithChange("never-completes");
   let companion = null;

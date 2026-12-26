@@ -202,6 +202,10 @@ if (args[0] !== "app-server") {
 }
 
 saveState(loadState());
+if (BEHAVIOR === "does-not-stop") {
+  process.on("SIGTERM", () => {});
+  setInterval(() => {}, 1000);
+}
 
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (!line.trim()) {
