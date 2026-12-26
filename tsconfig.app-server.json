@@ -7,8 +7,6 @@
     "checkJs": true,
     "noEmit": true,
     "strict": false,
-    "noImplicitAny": false,
-    "useUnknownInCatchVariables": false,
     "skipLibCheck": true,
     "types": ["node"]
   },
