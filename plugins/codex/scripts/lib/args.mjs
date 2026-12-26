@@ -4,19 +4,13 @@ export function parseArgs(argv, config = {}) {
   const aliasMap = config.aliasMap ?? {};
   const options = {};
   const positionals = [];
-  let passthrough = false;
 
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
 
-    if (passthrough) {
-      positionals.push(token);
-      continue;
-    }
-
     if (token === "--") {
-      passthrough = true;
-      continue;
+      positionals.push(...argv.slice(index + 1));
+      break;
     }
 
     if (!token.startsWith("-") || token === "-") {
