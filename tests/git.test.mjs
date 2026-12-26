@@ -132,14 +132,14 @@ test("collectReviewContext falls back to lightweight context for larger adversar
 
 test("collectReviewContext falls back to lightweight context for oversized single-file diffs", () => {
   const cwd = makeGitRepo({ "app.js": "export const value = 'v1';\n" });
-  fs.writeFileSync(path.join(cwd, "app.js"), `export const value = '${"x".repeat(512)}';\n`);
+  fs.writeFileSync(path.join(cwd, "app.js"), `export const value = '${"x".repeat(256 * 1024)}';\n`);
 
   const target = resolveReviewTarget(cwd, {});
-  const context = collectReviewContext(cwd, target, { maxInlineDiffBytes: 128 });
+  const context = collectReviewContext(cwd, target);
 
   assert.equal(context.fileCount, 1);
   assert.equal(context.inputMode, "self-collect");
-  assert.ok(context.diffBytes > 128);
+  assert.ok(context.diffBytes > 256 * 1024);
   assert.doesNotMatch(context.content, /xxx/);
   assert.match(context.content, /## Changed Files/);
 });

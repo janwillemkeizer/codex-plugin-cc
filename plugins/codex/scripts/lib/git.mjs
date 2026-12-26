@@ -5,8 +5,8 @@ import { isProbablyText } from "./fs.mjs";
 import { formatCommandFailure, runCommand, runCommandChecked } from "./process.mjs";
 
 const MAX_UNTRACKED_BYTES = 24 * 1024;
-const DEFAULT_INLINE_DIFF_MAX_FILES = 2;
-const DEFAULT_INLINE_DIFF_MAX_BYTES = 256 * 1024;
+const MAX_INLINE_FILES = 2;
+const MAX_INLINE_DIFF_BYTES = 256 * 1024;
 
 // Git is directly executable on Windows. Repository-derived arguments must never pass through a shell.
 function git(cwd, args, options = {}) {
@@ -19,22 +19,6 @@ function gitChecked(cwd, args, options = {}) {
 
 function listUniqueFiles(...groups) {
   return [...new Set(groups.flat().filter(Boolean))].sort();
-}
-
-function normalizeMaxInlineFiles(value) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    return DEFAULT_INLINE_DIFF_MAX_FILES;
-  }
-  return Math.floor(parsed);
-}
-
-function normalizeMaxInlineDiffBytes(value) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    return DEFAULT_INLINE_DIFF_MAX_BYTES;
-  }
-  return Math.floor(parsed);
 }
 
 function measureGitOutputBytes(cwd, args, maxBytes) {
@@ -213,8 +197,7 @@ function formatUntrackedFile(cwd, relativePath) {
   return [`### ${relativePath}`, "```", buffer.toString("utf8").trimEnd(), "```"].join("\n");
 }
 
-function collectWorkingTreeContext(cwd, state, options = {}) {
-  const includeDiff = options.includeDiff !== false;
+function collectWorkingTreeContext(cwd, state, includeDiff) {
   const status = gitChecked(cwd, ["status", "--short", "--untracked-files=all"]).stdout.trim();
   const changedFiles = listUniqueFiles(state.staged, state.unstaged, state.untracked);
 
@@ -275,19 +258,17 @@ function collectBranchContext(cwd, { baseRef, currentBranch, mergeBase, commitRa
   };
 }
 
-function buildAdversarialCollectionGuidance(options = {}) {
-  if (options.includeDiff !== false) {
+function buildAdversarialCollectionGuidance(includeDiff) {
+  if (includeDiff) {
     return "Use the repository context below as primary evidence.";
   }
 
   return "The repository context below is a lightweight summary. Inspect the target diff yourself with read-only git commands before finalizing findings.";
 }
 
-export function collectReviewContext(cwd, target, options = {}) {
+export function collectReviewContext(cwd, target) {
   const repoRoot = getRepoRoot(cwd);
   const currentBranch = getCurrentBranch(repoRoot);
-  const maxInlineFiles = normalizeMaxInlineFiles(options.maxInlineFiles);
-  const maxInlineDiffBytes = normalizeMaxInlineDiffBytes(options.maxInlineDiffBytes);
   let details;
   let includeDiff;
   let diffBytes;
@@ -300,13 +281,12 @@ export function collectReviewContext(cwd, target, options = {}) {
         ["diff", "--cached", "--binary", "--no-ext-diff", "--submodule=diff"],
         ["diff", "--binary", "--no-ext-diff", "--submodule=diff"]
       ],
-      maxInlineDiffBytes
+      MAX_INLINE_DIFF_BYTES
     );
     includeDiff =
-      options.includeDiff ??
-      (listUniqueFiles(state.staged, state.unstaged, state.untracked).length <= maxInlineFiles &&
-        diffBytes <= maxInlineDiffBytes);
-    details = collectWorkingTreeContext(repoRoot, state, { includeDiff });
+      listUniqueFiles(state.staged, state.unstaged, state.untracked).length <= MAX_INLINE_FILES &&
+      diffBytes <= MAX_INLINE_DIFF_BYTES;
+    details = collectWorkingTreeContext(repoRoot, state, includeDiff);
   } else {
     const { baseRef } = target;
     const mergeBase = gitChecked(repoRoot, ["merge-base", "HEAD", baseRef]).stdout.trim();
@@ -315,9 +295,9 @@ export function collectReviewContext(cwd, target, options = {}) {
     diffBytes = measureGitOutputBytes(
       repoRoot,
       ["diff", "--binary", "--no-ext-diff", "--submodule=diff", commitRange],
-      maxInlineDiffBytes
+      MAX_INLINE_DIFF_BYTES
     );
-    includeDiff = options.includeDiff ?? (changedFiles.length <= maxInlineFiles && diffBytes <= maxInlineDiffBytes);
+    includeDiff = changedFiles.length <= MAX_INLINE_FILES && diffBytes <= MAX_INLINE_DIFF_BYTES;
     details = collectBranchContext(repoRoot, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, includeDiff });
   }
 
@@ -329,7 +309,7 @@ export function collectReviewContext(cwd, target, options = {}) {
     fileCount: details.changedFiles.length,
     diffBytes,
     inputMode: includeDiff ? "inline-diff" : "self-collect",
-    collectionGuidance: buildAdversarialCollectionGuidance({ includeDiff }),
+    collectionGuidance: buildAdversarialCollectionGuidance(includeDiff),
     ...details
   };
 }
