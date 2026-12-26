@@ -1,21 +1,16 @@
+const SEVERITIES = ["critical", "high", "medium"];
+
+// Any other severity comes last.
 function severityRank(severity) {
-  switch (severity) {
-    case "critical":
-      return 0;
-    case "high":
-      return 1;
-    case "medium":
-      return 2;
-    default:
-      return 3;
-  }
+  const rank = SEVERITIES.indexOf(severity);
+  return rank === -1 ? SEVERITIES.length : rank;
 }
 
 function formatLineRange(finding) {
   if (!finding.line_start) {
     return "";
   }
-  if (!finding.line_end || finding.line_end === finding.line_start) {
+  if (finding.line_end === finding.line_start) {
     return `:${finding.line_start}`;
   }
   return `:${finding.line_start}-${finding.line_end}`;
@@ -115,7 +110,7 @@ export function renderReviewResult(parsedResult, meta) {
   }
 
   const data = normalizeReviewResultData(parsedResult.parsed);
-  const findings = [...data.findings].sort((left, right) => severityRank(left.severity) - severityRank(right.severity));
+  const findings = data.findings.sort((left, right) => severityRank(left.severity) - severityRank(right.severity));
   const lines = [
     `# Codex ${meta.reviewLabel}`,
     "",
