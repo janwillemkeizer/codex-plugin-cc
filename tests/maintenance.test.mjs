@@ -293,11 +293,11 @@ async function withSources(answers, fn) {
   }
 }
 
-function makeReviewSetup(base) {
+function makeReviewSetup(base, behavior = "review-ok") {
   const repo = makeTempDir();
   const binDir = makeTempDir();
   const stateDir = makeTempDir();
-  installFakeCodex(binDir);
+  installFakeCodex(binDir, behavior);
   initGitRepo(repo);
   fs.writeFileSync(path.join(repo, "README.md"), "hello\n");
   run("git", ["add", "README.md"], { cwd: repo });
@@ -359,4 +359,49 @@ test("a review still succeeds when the maintenance sources are unreachable", asy
   assert.equal(payload.result.verdict, "needs-attention");
   assert.deepEqual(payload.maintenance, []);
   assert.equal(result.stderr, "");
+});
+
+test("a review without usage left does not wait for maintenance sources that are slow to answer", async () => {
+  const held = [];
+  const server = http.createServer((request, response) => held.push(response));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { repo, env } = makeReviewSetup(`http://127.0.0.1:${server.address().port}`, "usage-exhausted");
+
+    const started = Date.now();
+    const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+    const elapsed = Date.now() - started;
+
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(JSON.parse(result.stdout).usageLimitReached, true);
+    assert.equal(held.length, 3, "the lookups had started");
+    assert.ok(elapsed < 2000, `returned after ${elapsed} ms; a lookup waits up to 4000 ms`);
+    assert.equal(fs.existsSync(env.CODEX_PLUGIN_MAINTENANCE_STATE) && JSON.parse(fs.readFileSync(env.CODEX_PLUGIN_MAINTENANCE_STATE, "utf8")).checkedAt, null);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("a review that succeeds waits for maintenance sources that answer after it", async () => {
+  const answers = { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } };
+  const server = http.createServer((request, response) => {
+    setTimeout(() => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(answers[request.url]));
+    }, 1500);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { repo, env } = makeReviewSetup(`http://127.0.0.1:${server.address().port}`);
+
+    const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).maintenance, [
+      "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: npm install -g @openai/codex@latest"
+    ]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

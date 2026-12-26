@@ -30,7 +30,7 @@ node plugins/codex/scripts/codex-companion.mjs adversarial-review --json --base 
 | `--scope auto\|working-tree\|branch` | What to review. `auto` takes the working tree when it has changes and the branch otherwise. |
 | `--model <model>` | The Codex model for this review. |
 | `--cwd <dir>` | The repository to review. |
-| `--json` | Print the payload as JSON. `result` holds `verdict` (`approve` or `needs-attention`), `summary`, `findings` and `next_steps`. |
+| `--json` | Print the payload as JSON. `result` holds `verdict` (`approve` or `needs-attention`), `summary`, `findings` and `next_steps`; `usageLimitReached` tells whether Codex had no usage left. |
 
 `--wait` and `--background` are accepted and change nothing in the companion: the review runs in
 the process that was started.
@@ -42,6 +42,17 @@ ends. Nothing runs between reviews and nothing is stored: no broker, no backgrou
 
 The review prompt is `plugins/codex/prompts/adversarial-review.md`; the shape of the answer is
 `plugins/codex/schemas/review-output.schema.json`.
+
+## Usage limit
+
+Before a review starts, the companion asks Codex whether the account has usage left. When Codex
+answers that it has none and there are no credits to fall back on, the companion exits 1 without
+starting a thread; with the real CLI that answer is there in about a second. An answer that is
+unknown or cannot be read lets the review start.
+
+A limit that is reached during the review ends it at once as well, like any other error Codex does
+not retry. In both cases `usageLimitReached` is `true` in the JSON payload, `parseError` holds a
+message with the words "usage limit" and the maintenance lookups are not waited for.
 
 ## Maintenance
 

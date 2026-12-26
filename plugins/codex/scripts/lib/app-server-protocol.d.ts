@@ -6,6 +6,8 @@ import type {
   ServerNotification
 } from "../../.generated/app-server-types/index.js";
 import type {
+  GetAccountRateLimitsParams,
+  GetAccountRateLimitsResponse,
   ThreadItem,
   ThreadStartParams as RawThreadStartParams,
   ThreadStartResponse,
@@ -15,12 +17,13 @@ import type {
   UserInput
 } from "../../.generated/app-server-types/v2/index.js";
 
-export type { ClientInfo, InitializeCapabilities, ThreadItem, Turn, UserInput };
+export type { ClientInfo, GetAccountRateLimitsResponse, InitializeCapabilities, ThreadItem, Turn, UserInput };
 
 export type ThreadStartParams = Omit<RawThreadStartParams, "persistExtendedHistory">;
 
 export interface AppServerMethodMap {
   initialize: { params: InitializeParams; result: InitializeResponse };
+  "account/rateLimits/read": { params: GetAccountRateLimitsParams | undefined; result: GetAccountRateLimitsResponse };
   "thread/start": { params: ThreadStartParams; result: ThreadStartResponse };
   "turn/start": { params: TurnStartParams; result: TurnStartResponse };
 }

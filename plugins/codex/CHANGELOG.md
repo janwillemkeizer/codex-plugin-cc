@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0
+
+- A review returns at once when Codex has no usage left: it asks Codex before it starts a thread.
+- An error Codex does not retry ends the review without waiting for the turn to complete.
+- The JSON payload has `usageLimitReached`.
+
 ## 2.0.0
 
 - Only the adversarial review is left: the other commands, the hooks, the agent and the skills are gone.

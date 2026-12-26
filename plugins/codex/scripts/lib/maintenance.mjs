@@ -52,10 +52,11 @@ function isDue(state, intervalDays, now) {
   return Number.isNaN(checkedAt) || now.getTime() - checkedAt >= intervalDays * DAY_MS;
 }
 
-async function fetchJsonWithTimeout(url) {
+async function fetchJsonWithTimeout(url, signal) {
+  const timeout = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
   const response = await fetch(url, {
     headers: { accept: "application/json", "user-agent": "codex-plugin-cc" },
-    signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS)
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout
   });
   if (!response.ok) {
     throw new Error(`${url} answered ${response.status}`);
@@ -63,9 +64,9 @@ async function fetchJsonWithTimeout(url) {
   return response.json();
 }
 
-async function lookUp(fetchJson, url, read) {
+async function lookUp(fetchJson, url, read, signal) {
   try {
-    return read(await fetchJson(url)) ?? null;
+    return read(await fetchJson(url, signal)) ?? null;
   } catch {
     return null;
   }
@@ -83,11 +84,11 @@ function readSha(answer) {
  * Reads the three sources. A source that fails keeps its stored answer, and the time of the check
  * is stored only when all three answered, so a failed source is read again at the next review.
  */
-async function refresh(state, config, now, fetchJson) {
+async function refresh(state, config, now, fetchJson, signal) {
   const [codexCli, plugin, upstreamSha] = await Promise.all([
-    lookUp(fetchJson, config.codexCli.latestUrl, readVersion),
-    lookUp(fetchJson, config.plugin.manifestUrl, readVersion),
-    lookUp(fetchJson, config.upstream.commitUrl, readSha)
+    lookUp(fetchJson, config.codexCli.latestUrl, readVersion, signal),
+    lookUp(fetchJson, config.plugin.manifestUrl, readVersion, signal),
+    lookUp(fetchJson, config.upstream.commitUrl, readSha, signal)
   ]);
   const complete = codexCli !== null && plugin !== null && upstreamSha !== null;
 
@@ -125,7 +126,8 @@ export function buildNotices({ config, remote, codexVersionText, pluginVersion }
 /**
  * Tells what the plugin depends on has moved: the Codex CLI, the published plugin and the upstream
  * repository. The sources are read once per interval; the installed versions are compared at every
- * review. It never fails a review: any error gives no notices.
+ * review. It never fails a review: any error gives no notices. Aborting `options.signal` ends the
+ * lookups that are still running; they count as failed sources.
  */
 export async function checkMaintenance(options) {
   const env = options.env ?? process.env;
@@ -140,7 +142,7 @@ export async function checkMaintenance(options) {
     let state = readState(statePath);
 
     if (isDue(state, config.intervalDays, now)) {
-      state = await refresh(state, config, now, options.fetchJson ?? fetchJsonWithTimeout);
+      state = await refresh(state, config, now, options.fetchJson ?? fetchJsonWithTimeout, options.signal);
       fs.mkdirSync(path.dirname(statePath), { recursive: true });
       fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
     }

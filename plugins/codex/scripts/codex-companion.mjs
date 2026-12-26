@@ -61,9 +61,11 @@ async function handleAdversarialReview(argv) {
   }
   ensureGitRepository(cwd);
 
+  const lookups = new AbortController();
   const maintenance = checkMaintenance({
     codexVersionText: codex.detail,
-    pluginVersion: readJsonFile(PLUGIN_MANIFEST).version
+    pluginVersion: readJsonFile(PLUGIN_MANIFEST).version,
+    signal: lookups.signal
   });
   const target = resolveReviewTarget(cwd, { base: options.base, scope: options.scope });
   const context = collectReviewContext(cwd, target);
@@ -73,7 +75,11 @@ async function handleAdversarialReview(argv) {
     outputSchema: readOutputSchema(REVIEW_SCHEMA),
     onProgress: options.json ? null : (message) => process.stderr.write(`[codex] ${message}\n`)
   });
-  const parsed = parseStructuredOutput(result.finalMessage, result.error?.message ?? result.stderr);
+  const parsed = parseStructuredOutput(result.finalMessage, result.errorMessage ?? result.stderr);
+  if (result.usageLimitReached) {
+    // Without usage the caller moves on to another reviewer: the answer does not wait for lookups.
+    lookups.abort();
+  }
   const notices = await maintenance;
 
   if (options.json) {
@@ -96,6 +102,7 @@ async function handleAdversarialReview(argv) {
       rawOutput: parsed.rawOutput,
       parseError: parsed.parseError,
       reasoningSummary: result.reasoningSummary,
+      usageLimitReached: result.usageLimitReached,
       maintenance: notices
     };
     console.log(JSON.stringify(payload, null, 2));
@@ -103,11 +110,13 @@ async function handleAdversarialReview(argv) {
       process.stderr.write(`[codex-plugin] ${notice}\n`);
     }
   } else {
-    const rendered = renderReviewResult(parsed, {
-      reviewLabel: REVIEW_NAME,
-      targetLabel: context.target.label,
-      reasoningSummary: result.reasoningSummary
-    });
+    const rendered = result.usageLimitReached
+      ? `# Codex ${REVIEW_NAME}\n\n${result.errorMessage}\n`
+      : renderReviewResult(parsed, {
+          reviewLabel: REVIEW_NAME,
+          targetLabel: context.target.label,
+          reasoningSummary: result.reasoningSummary
+        });
     process.stdout.write(rendered + renderMaintenance(notices));
   }
 

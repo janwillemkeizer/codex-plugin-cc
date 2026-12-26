@@ -1,5 +1,6 @@
 /**
  * @typedef {import("./app-server-protocol").AppServerNotification} AppServerNotification
+ * @typedef {import("./app-server-protocol").GetAccountRateLimitsResponse} GetAccountRateLimitsResponse
  * @typedef {import("./app-server-protocol").ThreadItem} ThreadItem
  * @typedef {import("./app-server-protocol").ThreadStartParams} ThreadStartParams
  * @typedef {import("./app-server-protocol").Turn} Turn
@@ -22,7 +23,7 @@
  *   completionTimer: ReturnType<typeof setTimeout> | null,
  *   lastAgentMessage: string,
  *   reasoningSummary: string[],
- *   error: unknown,
+ *   error: { message: string, codexErrorInfo?: unknown } | null,
  *   onProgress: ProgressReporter | null
  * }} TurnCaptureState
  */
@@ -31,6 +32,14 @@ import { CodexAppServerClient } from "./app-server.mjs";
 import { binaryAvailable } from "./process.mjs";
 
 const SERVICE_NAME = "claude_code_codex_plugin";
+// The errors that mean the account or its budget has no usage left.
+const USAGE_LIMIT_ERRORS = new Set([
+  "usageLimitExceeded",
+  "sessionBudgetExceeded",
+  "apiKeySpendLimitExceeded",
+  "projectSpendLimitExceeded",
+  "organizationSpendLimitExceeded"
+]);
 
 function cleanCodexStderr(stderr) {
   return stderr
@@ -344,6 +353,10 @@ function applyTurnNotification(state, message) {
     case "error":
       state.error = message.params.error;
       emitProgress(state.onProgress, `Codex error: ${message.params.error.message}`);
+      // An error Codex will not retry ends the main turn: waiting for its completion gains nothing.
+      if (message.params.willRetry === false && message.params.threadId === state.threadId) {
+        completeTurn(state, /** @type {Turn} */ ({ id: state.turnId ?? message.params.turnId, status: "failed" }));
+      }
       break;
     case "turn/completed":
       if (message.params.threadId !== state.threadId) {
@@ -406,6 +419,38 @@ async function captureTurn(client, threadId, startRequest, onProgress) {
   }
 }
 
+function describeWindow(window) {
+  const minutes = window.windowDurationMins;
+  const name = !minutes ? "window" : minutes % 1440 === 0 ? `${minutes / 1440} day window` : `${minutes / 60} hour window`;
+  const reset = window.resetsAt ? `, resets ${new Date(window.resetsAt * 1000).toISOString()}` : "";
+  return `${name} ${window.usedPercent}% used${reset}`;
+}
+
+/**
+ * Tells whether the account has usage left, from Codex's own answer. Only an explicit "no" without
+ * credits to fall back on counts: an unknown or unreadable answer lets the review start.
+ *
+ * @returns {Promise<string | null>} the reason no review can run, or null
+ */
+async function readUsageLimit(client) {
+  /** @type {GetAccountRateLimitsResponse} */
+  let answer;
+  try {
+    answer = await client.request("account/rateLimits/read", undefined);
+  } catch {
+    return null;
+  }
+
+  const limits = answer.rateLimits;
+  if (answer.ordinaryUsageAllowed !== false || limits?.credits?.hasCredits || limits?.credits?.unlimited) {
+    return null;
+  }
+
+  const full = [limits?.primary, limits?.secondary].filter((window) => window && window.usedPercent >= 100);
+  const detail = full.length > 0 ? ` (${full.map(describeWindow).join("; ")})` : "";
+  return `Codex usage limit reached: the account has no usage left${detail}. No review was started.`;
+}
+
 export function getCodexAvailability(cwd) {
   const versionStatus = binaryAvailable("codex", ["--version"], { cwd });
   if (!versionStatus.available) {
@@ -425,6 +470,7 @@ export function getCodexAvailability(cwd) {
 
 /**
  * Runs one read-only Codex turn in a `codex app-server` of its own and returns its final message.
+ * It first asks Codex whether the account has usage left and returns at once when it has none.
  *
  * @param {string} cwd
  * @param {{ prompt: string, model?: string | null, outputSchema?: object | null, onProgress?: ProgressReporter | null }} options
@@ -432,6 +478,19 @@ export function getCodexAvailability(cwd) {
 export async function runReviewTurn(cwd, options) {
   const client = await CodexAppServerClient.connect(cwd);
   try {
+    const usageLimit = await readUsageLimit(client);
+    if (usageLimit) {
+      return {
+        status: 1,
+        threadId: null,
+        finalMessage: "",
+        reasoningSummary: [],
+        errorMessage: usageLimit,
+        usageLimitReached: true,
+        stderr: cleanCodexStderr(client.stderr)
+      };
+    }
+
     emitProgress(options.onProgress, "Starting Codex review thread.");
     const response = await client.request("thread/start", buildThreadParams(cwd, options.model));
     const threadId = response.thread.id;
@@ -450,12 +509,20 @@ export async function runReviewTurn(cwd, options) {
       options.onProgress
     );
 
+    const failed = turnState.finalTurn?.status !== "completed";
+    const usageLimitReached = failed && USAGE_LIMIT_ERRORS.has(/** @type {string} */ (turnState.error?.codexErrorInfo));
+    let errorMessage = turnState.error?.message ?? null;
+    if (usageLimitReached && !/usage limit/i.test(errorMessage)) {
+      errorMessage = `Codex usage limit reached: ${errorMessage}`;
+    }
+
     return {
-      status: turnState.finalTurn?.status === "completed" ? 0 : 1,
+      status: failed ? 1 : 0,
       threadId,
       finalMessage: turnState.lastAgentMessage,
       reasoningSummary: turnState.reasoningSummary,
-      error: turnState.error,
+      errorMessage,
+      usageLimitReached,
       stderr: cleanCodexStderr(client.stderr)
     };
   } finally {

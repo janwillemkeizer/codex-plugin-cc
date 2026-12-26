@@ -220,13 +220,108 @@ test("adversarial review exits 1 with Codex's error when the turn fails", () => 
   assert.equal(json.status, 1);
   const payload = JSON.parse(json.stdout);
   assert.equal(payload.result, null);
-  assert.equal(payload.parseError, "usage limit reached");
+  assert.equal(payload.parseError, "stream disconnected");
+  assert.equal(payload.usageLimitReached, false);
   assert.equal(payload.codex.status, 1);
   assert.equal(plain.status, 1);
   assert.match(plain.stdout, /Codex did not return valid structured JSON\./);
-  assert.match(plain.stdout, /Parse error: usage limit reached/);
-  assert.match(plain.stderr, /\[codex\] Codex error: usage limit reached/);
+  assert.match(plain.stdout, /Parse error: stream disconnected/);
+  assert.match(plain.stderr, /\[codex\] Codex error: stream disconnected/);
   assert.match(plain.stderr, /\[codex\] Turn failed\./);
+});
+
+function fakeState(binDir) {
+  return JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+}
+
+test("a review returns at once when Codex has no usage left, without starting a thread", () => {
+  const { repo, binDir, env } = makeRepoWithChange("usage-exhausted");
+
+  const json = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const plain = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+
+  const message =
+    "Codex usage limit reached: the account has no usage left (5 hour window 100% used, resets 2026-12-27T00:36:35.000Z). No review was started.";
+  assert.equal(json.status, 1);
+  const payload = JSON.parse(json.stdout);
+  assert.equal(payload.usageLimitReached, true);
+  assert.equal(payload.parseError, message);
+  assert.equal(payload.result, null);
+  assert.equal(payload.threadId, null);
+  assert.equal(plain.status, 1);
+  assert.equal(plain.stdout, `# Codex Adversarial Review\n\n${message}\n`);
+  assert.equal(fakeState(binDir).nextThreadId, 1, "no thread was started");
+  assert.equal(fakeState(binDir).lastTurnStart, null, "no turn was started");
+});
+
+for (const behavior of [
+  "usage-exhausted-with-credits",
+  "usage-exhausted-unlimited-credits",
+  "usage-unknown",
+  "usage-read-unsupported"
+]) {
+  test(`a review runs when the usage answer does not rule it out (${behavior})`, () => {
+    const { repo, env } = makeRepoWithChange(behavior);
+
+    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+    assert.equal(result.status, 0, result.stderr);
+    const payload = JSON.parse(result.stdout);
+    assert.equal(payload.result.verdict, "needs-attention");
+    assert.equal(payload.usageLimitReached, false);
+  });
+}
+
+test("a usage limit during the turn ends the review without waiting for the turn to complete", () => {
+  const { repo, env } = makeRepoWithChange("usage-limit-mid-turn");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+
+  assert.equal(result.status, 1, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.usageLimitReached, true);
+  assert.equal(payload.parseError, "You've hit your usage limit. Try again at 1:36 AM.");
+  assert.equal(payload.result, null);
+});
+
+test("a spend limit during the turn counts as a usage limit and says so", () => {
+  const { repo, env } = makeRepoWithChange("spend-limit-mid-turn");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+
+  assert.equal(result.status, 1, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.usageLimitReached, true);
+  assert.equal(payload.parseError, "Codex usage limit reached: The project budget is spent.");
+});
+
+test("another error Codex will not retry ends the review at once, and is no usage limit", () => {
+  const { repo, env } = makeRepoWithChange("fatal-error-mid-turn");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+
+  assert.equal(result.status, 1, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.usageLimitReached, false);
+  assert.equal(payload.parseError, "The model was not found.");
+});
+
+test("an error Codex retries does not end the review", () => {
+  const { repo, env } = makeRepoWithChange("retried-error");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
+});
+
+test("an error on a subagent's thread does not end the review", () => {
+  const { repo, env } = makeRepoWithChange("subagent-error");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
 });
 
 test("adversarial review fails when the app-server exits before the turn completes", () => {

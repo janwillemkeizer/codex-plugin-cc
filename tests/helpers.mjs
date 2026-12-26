@@ -12,7 +12,8 @@ export function run(command, args, options = {}) {
     cwd: options.cwd,
     env: options.env,
     encoding: "utf8",
-    input: options.input
+    input: options.input,
+    timeout: options.timeout
   });
 }
 

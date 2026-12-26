@@ -7,7 +7,7 @@ const readline = require("node:readline");
 
 const STATE_PATH = path.join(__dirname, "fake-codex-state.json");
 const BEHAVIOR = JSON.parse(fs.readFileSync(path.join(__dirname, "fake-codex-config.json"), "utf8")).behavior;
-const SUBAGENT_BEHAVIORS = ["with-subagent", "with-late-subagent-message", "with-subagent-no-main-turn-completed"];
+const SUBAGENT_BEHAVIORS = ["with-subagent", "with-late-subagent-message", "with-subagent-no-main-turn-completed", "subagent-error"];
 
 function loadState() {
   if (!fs.existsSync(STATE_PATH)) {
@@ -52,6 +52,23 @@ function reviewPayload() {
   });
 }
 
+function rateLimits() {
+  const exhausted = BEHAVIOR.startsWith("usage-exhausted");
+  return {
+    ordinaryUsageAllowed: BEHAVIOR === "usage-unknown" ? null : !exhausted,
+    rateLimits: {
+      primary: { usedPercent: exhausted ? 100 : 21, windowDurationMins: 300, resetsAt: 1798331795 },
+      secondary: { usedPercent: 4, windowDurationMins: 10080, resetsAt: 1798900000 },
+      credits: {
+        hasCredits: BEHAVIOR === "usage-exhausted-with-credits",
+        unlimited: BEHAVIOR === "usage-exhausted-unlimited-credits",
+        balance: null
+      },
+      rateLimitReachedType: exhausted ? "rate_limit_reached" : null
+    }
+  };
+}
+
 function finalAnswer(threadId, turnId, text) {
   return {
     method: "item/completed",
@@ -94,6 +111,12 @@ function runSubagentTurn(threadId, turnId, subThreadId, subTurnId, payload) {
       item: { type: "agentMessage", id: "msg_" + subTurnId, text: "The design assumes retries are harmless.", phase: "analysis" }
     }
   });
+  if (BEHAVIOR === "subagent-error") {
+    send({
+      method: "error",
+      params: { threadId: subThreadId, turnId: subTurnId, willRetry: false, error: { message: "subagent stream dropped", codexErrorInfo: "other" } }
+    });
+  }
   send({ method: "turn/completed", params: { threadId: subThreadId, turn: buildTurn(subTurnId, "completed") } });
   send(collabToolCall("completed", threadId, turnId, subThreadId));
   if (BEHAVIOR !== "with-late-subagent-message") {
@@ -158,6 +181,14 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     case "initialized":
       break;
 
+    case "account/rateLimits/read":
+      if (BEHAVIOR === "usage-read-unsupported") {
+        send({ id: message.id, error: { code: -32601, message: "Unsupported method: account/rateLimits/read" } });
+      } else {
+        send({ id: message.id, result: rateLimits() });
+      }
+      break;
+
     case "thread/start": {
       const threadId = "thr_" + state.nextThreadId++;
       saveState(state);
@@ -183,8 +214,22 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         process.stdout.write("", () => process.exit(3));
       } else if (BEHAVIOR === "turn-fails") {
         send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
-        send({ method: "error", params: { threadId, turnId, error: { message: "usage limit reached" } } });
+        send({ method: "error", params: { threadId, turnId, willRetry: true, error: { message: "stream disconnected", codexErrorInfo: "other" } } });
         send({ method: "turn/completed", params: { threadId, turn: buildTurn(turnId, "failed") } });
+      } else if (BEHAVIOR === "usage-limit-mid-turn" || BEHAVIOR === "spend-limit-mid-turn" || BEHAVIOR === "fatal-error-mid-turn") {
+        // No turn/completed follows: the error alone has to end the review.
+        const errors = {
+          "usage-limit-mid-turn": { message: "You've hit your usage limit. Try again at 1:36 AM.", codexErrorInfo: "usageLimitExceeded" },
+          "spend-limit-mid-turn": { message: "The project budget is spent.", codexErrorInfo: "projectSpendLimitExceeded" },
+          "fatal-error-mid-turn": { message: "The model was not found.", codexErrorInfo: "modelNotFound" }
+        };
+        send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
+        send({ method: "error", params: { threadId, turnId, willRetry: false, error: errors[BEHAVIOR] } });
+      } else if (BEHAVIOR === "retried-error") {
+        send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
+        send({ method: "error", params: { threadId, turnId, willRetry: true, error: { message: "Reconnecting... 1/5", codexErrorInfo: "other" } } });
+        send(finalAnswer(threadId, turnId, reviewPayload()));
+        send({ method: "turn/completed", params: { threadId, turn: buildTurn(turnId, "completed") } });
       } else if (BEHAVIOR === "never-completes") {
         send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
       } else if (SUBAGENT_BEHAVIORS.includes(BEHAVIOR)) {
