@@ -1,23 +1,9 @@
 import { spawnSync } from "node:child_process";
 
 // Starts the command itself, never a shell, so no argument is read as shell syntax.
-export function runCommand(command, args, options) {
-  const result = spawnSync(command, args, {
-    cwd: options.cwd,
-    encoding: "utf8",
-    maxBuffer: options.maxBuffer
-  });
-
-  return {
-    command,
-    args,
-    // null for a command that a signal ended.
-    status: result.status,
-    signal: result.signal,
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-    error: result.error ?? null
-  };
+export function runCommand(command, args, { cwd, maxBuffer }) {
+  // An undefined maxBuffer means no limit; leaving the key out would give Node's limit of 1 MiB.
+  return spawnSync(command, args, { cwd, encoding: "utf8", maxBuffer });
 }
 
 export function runCommandChecked(command, args, options) {
@@ -26,7 +12,7 @@ export function runCommandChecked(command, args, options) {
     throw result.error;
   }
   if (result.status !== 0) {
-    throw new Error(formatCommandFailure(result));
+    throw new Error(formatCommandFailure(command, args, result));
   }
   return result;
 }
@@ -43,8 +29,8 @@ export function binaryAvailable(command, versionArgs, options) {
   return { available: true, detail: result.stdout.trim() || result.stderr.trim() || "ok" };
 }
 
-function formatCommandFailure(result) {
-  const parts = [`${result.command} ${result.args.join(" ")}`.trim()];
+function formatCommandFailure(command, args, result) {
+  const parts = [`${command} ${args.join(" ")}`.trim()];
   if (result.signal) {
     parts.push(`signal=${result.signal}`);
   } else {
