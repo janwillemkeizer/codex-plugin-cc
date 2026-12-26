@@ -305,17 +305,22 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         prompt: message.params.input.map((item) => item.text).join("\n")
       };
       saveState();
-      send({ id: message.id, result: { turn: buildTurn(turnId) } });
-
+      const accept = () => send({ id: message.id, result: { turn: buildTurn(turnId) } });
       if (BEHAVIOR === "dies-mid-turn") {
+        accept();
         process.stdout.write("", () => process.exit(3));
       } else if (SUBAGENT_BEHAVIORS.includes(BEHAVIOR)) {
+        // The answer to the request and the first notifications arrive together.
+        process.stdout.cork();
+        process.nextTick(() => process.stdout.uncork());
+        accept();
         const subThreadId = "thr_" + state.nextThreadId++;
         const subTurnId = "turn_" + state.nextTurnId++;
         saveState();
         const runTurn = BEHAVIOR === "with-slow-subagent" ? runSlowSubagentTurn : runSubagentTurn;
         runTurn(threadId, turnId, subThreadId, subTurnId, reviewPayload());
       } else {
+        accept();
         runPlainTurn(threadId, turnId, reviewPayload());
       }
       break;

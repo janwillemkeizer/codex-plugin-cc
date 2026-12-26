@@ -306,25 +306,19 @@ async function captureTurn(client, threadId, startRequest, onProgress) {
   /** @type {AppServerNotification[]} */
   const buffered = [];
 
-  client.setNotificationHandler((message) => {
-    if (!state.threadTurnIds.has(threadId)) {
-      buffered.push(message);
-      return;
-    }
-
+  const apply = (message) => {
     if (message.method === "thread/started" || message.method === "thread/name/updated" || belongsToTurn(state, message)) {
       applyTurnNotification(state, message);
     }
-  });
+  };
+
+  client.setNotificationHandler((message) => buffered.push(message));
 
   try {
     const { turn } = await startRequest();
     state.threadTurnIds.set(threadId, turn.id);
-    for (const message of buffered) {
-      if (belongsToTurn(state, message)) {
-        applyTurnNotification(state, message);
-      }
-    }
+    buffered.forEach(apply);
+    client.setNotificationHandler(apply);
 
     if (turn.status !== "inProgress") {
       completeTurn(state, turn.status);
