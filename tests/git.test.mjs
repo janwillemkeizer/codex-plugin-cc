@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { collectReviewContext, resolveReviewTarget } from "../plugins/codex/scripts/lib/git.mjs";
-import { commitFiles, initGitRepo, makeGitRepo, run } from "./helpers.mjs";
+import { commitFiles, initGitRepo, makeGitRepo, makeTempDir, run } from "./helpers.mjs";
 
 test("resolveReviewTarget prefers working tree when repo is dirty", () => {
   const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
@@ -90,16 +90,27 @@ test("collectReviewContext skips untracked directories in working tree review", 
   assert.match(context.content, /### \.claude\/worktrees\/agent-test\/\n\(skipped: directory\)/);
 });
 
-test("collectReviewContext skips broken untracked symlinks instead of crashing", () => {
+test("an untracked symlink is shown as the path it points to, never as what stands there", () => {
   const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  const outside = path.join(makeTempDir(), "private.txt");
+  fs.writeFileSync(outside, "not part of the repository\n");
+  fs.symlinkSync(outside, path.join(cwd, "link"));
   fs.symlinkSync("missing-target", path.join(cwd, "broken-link"));
 
-  const target = resolveReviewTarget(cwd, {});
-  const context = collectReviewContext(cwd, target);
+  const { content } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
 
-  assert.equal(target.mode, "working-tree");
-  assert.match(context.content, /### broken-link/);
-  assert.match(context.content, /skipped: broken symlink or unreadable file/i);
+  assert.ok(content.includes(`### link\n(symlink to ${outside})`), content);
+  assert.ok(content.includes("### broken-link\n(symlink to missing-target)"), content);
+  assert.doesNotMatch(content, /not part of the repository/);
+});
+
+test("an untracked file that cannot be read does not stop the review", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  fs.writeFileSync(path.join(cwd, "locked.js"), "secret\n", { mode: 0o000 });
+
+  const { content } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+
+  assert.match(content, /### locked\.js\n\(skipped: unreadable file\)/);
 });
 
 test("collectReviewContext falls back to lightweight context for larger adversarial reviews", () => {

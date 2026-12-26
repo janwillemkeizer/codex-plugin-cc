@@ -126,7 +126,11 @@ function formatSection(title, body) {
 
 function readUntrackedFile(absolutePath) {
   try {
-    const stat = fs.statSync(absolutePath);
+    const stat = fs.lstatSync(absolutePath);
+    if (stat.isSymbolicLink()) {
+      // Like git: the target can stand outside the repository, and its content is no part of the change.
+      return `(symlink to ${fs.readlinkSync(absolutePath)})`;
+    }
     if (stat.isDirectory()) {
       return "(skipped: directory)";
     }
@@ -136,7 +140,7 @@ function readUntrackedFile(absolutePath) {
     const buffer = fs.readFileSync(absolutePath);
     return isProbablyText(buffer) ? `\`\`\`\n${buffer.toString("utf8").trimEnd()}\n\`\`\`` : "(skipped: binary file)";
   } catch {
-    return "(skipped: broken symlink or unreadable file)";
+    return "(skipped: unreadable file)";
   }
 }
 
