@@ -1,0 +1,16 @@
+{
+  "intervalDays": 7,
+  "codexCli": {
+    "latestUrl": "https://registry.npmjs.org/@openai/codex/latest",
+    "update": "npm install -g @openai/codex@latest"
+  },
+  "plugin": {
+    "manifestUrl": "https://raw.githubusercontent.com/janwillemkeizer/codex-plugin-cc/main/plugins/codex/.claude-plugin/plugin.json",
+    "update": "claude plugin marketplace update openai-codex && claude plugin update codex@openai-codex"
+  },
+  "upstream": {
+    "repo": "openai/codex-plugin-cc",
+    "commitUrl": "https://api.github.com/repos/openai/codex-plugin-cc/commits/main",
+    "reviewedSha": "db52e28f4d9ded852ab3942cea316258ae4ef346"
+  }
+}

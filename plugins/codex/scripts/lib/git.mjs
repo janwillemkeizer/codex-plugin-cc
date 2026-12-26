@@ -87,11 +87,11 @@ export function ensureGitRepository(cwd) {
   return result.stdout.trim();
 }
 
-export function getRepoRoot(cwd) {
+function getRepoRoot(cwd) {
   return gitChecked(cwd, ["rev-parse", "--show-toplevel"]).stdout.trim();
 }
 
-export function detectDefaultBranch(cwd) {
+function detectDefaultBranch(cwd) {
   const symbolic = git(cwd, ["symbolic-ref", "refs/remotes/origin/HEAD"]);
   if (symbolic.status === 0) {
     const remoteHead = symbolic.stdout.trim();
@@ -115,11 +115,11 @@ export function detectDefaultBranch(cwd) {
   throw new Error("Unable to detect the repository default branch. Pass --base <ref> or use --scope working-tree.");
 }
 
-export function getCurrentBranch(cwd) {
+function getCurrentBranch(cwd) {
   return gitChecked(cwd, ["branch", "--show-current"]).stdout.trim() || "HEAD";
 }
 
-export function getWorkingTreeState(cwd) {
+function getWorkingTreeState(cwd) {
   const staged = gitChecked(cwd, ["diff", "--cached", "--name-only"]).stdout.trim().split("\n").filter(Boolean);
   const unstaged = gitChecked(cwd, ["diff", "--name-only"]).stdout.trim().split("\n").filter(Boolean);
   const untracked = gitChecked(cwd, ["ls-files", "--others", "--exclude-standard"]).stdout.trim().split("\n").filter(Boolean);

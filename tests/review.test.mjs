@@ -1,0 +1,298 @@
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+
+import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
+import { initGitRepo, makeTempDir, processesMentioning, run, runAsync, waitFor } from "./helpers.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SCRIPT = path.join(ROOT, "plugins", "codex", "scripts", "codex-companion.mjs");
+
+function makeRepoWithChange(behavior) {
+  const repo = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir, behavior);
+  initGitRepo(repo);
+  fs.mkdirSync(path.join(repo, "src"));
+  fs.writeFileSync(path.join(repo, "src", "app.js"), "export const value = items[0];\n");
+  run("git", ["add", "src/app.js"], { cwd: repo });
+  run("git", ["commit", "-m", "init"], { cwd: repo });
+  fs.writeFileSync(path.join(repo, "src", "app.js"), "export const value = items[0].id;\n");
+  return { repo, binDir, env: buildEnv(binDir) };
+}
+
+test("adversarial review renders the structured findings", () => {
+  const { repo, env } = makeRepoWithChange();
+
+  const result = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /# Codex Adversarial Review/);
+  assert.match(result.stdout, /Verdict: needs-attention/);
+  assert.match(result.stdout, /\[high\] Missing empty-state guard \(src\/app\.js:4-6\)/);
+  assert.match(result.stdout, /Recommendation: Handle empty collections before indexing\./);
+  assert.match(result.stdout, /Add an empty-state test\./);
+});
+
+test("adversarial review --json prints the payload with the parsed result", () => {
+  const { repo, env } = makeRepoWithChange();
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--wait", "--json", "--scope", "working-tree"], {
+    cwd: repo,
+    env
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.review, "Adversarial Review");
+  assert.equal(payload.target.mode, "working-tree");
+  assert.equal(payload.parseError, null);
+  assert.deepEqual(payload.result, {
+    verdict: "needs-attention",
+    summary: "One adversarial concern surfaced.",
+    findings: [
+      {
+        severity: "high",
+        title: "Missing empty-state guard",
+        body: "The change assumes data is always present.",
+        file: "src/app.js",
+        line_start: 4,
+        line_end: 6,
+        confidence: 0.87,
+        recommendation: "Handle empty collections before indexing."
+      }
+    ],
+    next_steps: ["Add an empty-state test."]
+  });
+  assert.deepEqual(payload.maintenance, []);
+});
+
+test("adversarial review --json reports a clean approval", () => {
+  const { repo, env } = makeRepoWithChange("adversarial-clean");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).result, {
+    verdict: "approve",
+    summary: "No material issues found.",
+    findings: [],
+    next_steps: []
+  });
+});
+
+test("adversarial review reviews a branch against --base", () => {
+  const { repo, env } = makeRepoWithChange();
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json", "--base", "main"], { cwd: repo, env });
+
+  assert.equal(result.status, 0, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.target.mode, "branch");
+  assert.equal(payload.target.baseRef, "main");
+});
+
+test("adversarial review accepts its arguments as one quoted string", () => {
+  const { repo, binDir, env } = makeRepoWithChange();
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--base main check the retry design"], { cwd: repo, env });
+
+  assert.equal(result.status, 0, result.stderr);
+  const state = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  assert.match(state.lastTurnStart.prompt, /User focus: check the retry design/);
+  assert.match(state.lastTurnStart.prompt, /branch diff against main/i);
+});
+
+test("adversarial review passes the focus text and the model to Codex", () => {
+  const { repo, binDir, env } = makeRepoWithChange();
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--model", "gpt-test", "look", "for", "race", "conditions"], {
+    cwd: repo,
+    env
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  const state = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  assert.match(state.lastTurnStart.prompt, /User focus: look for race conditions/);
+  assert.equal(state.lastTurnStart.model, "gpt-test");
+});
+
+test("adversarial review asks Codex to inspect larger diffs itself", () => {
+  const repo = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(repo);
+  fs.mkdirSync(path.join(repo, "src"));
+  for (const name of ["a.js", "b.js", "c.js"]) {
+    fs.writeFileSync(path.join(repo, "src", name), `export const value = "${name}-v1";\n`);
+  }
+  run("git", ["add", "src/a.js", "src/b.js", "src/c.js"], { cwd: repo });
+  run("git", ["commit", "-m", "init"], { cwd: repo });
+  fs.writeFileSync(path.join(repo, "src", "a.js"), 'export const value = "PROMPT_SELF_COLLECT_A";\n');
+  fs.writeFileSync(path.join(repo, "src", "b.js"), 'export const value = "PROMPT_SELF_COLLECT_B";\n');
+  fs.writeFileSync(path.join(repo, "src", "c.js"), 'export const value = "PROMPT_SELF_COLLECT_C";\n');
+
+  const result = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env: buildEnv(binDir) });
+
+  assert.equal(result.status, 0, result.stderr);
+  const state = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  assert.match(state.lastTurnStart.prompt, /lightweight summary/i);
+  assert.match(state.lastTurnStart.prompt, /read-only git commands/i);
+  assert.doesNotMatch(state.lastTurnStart.prompt, /PROMPT_SELF_COLLECT_[ABC]/);
+});
+
+test("adversarial review rejects a staged-only scope", () => {
+  const { repo, env } = makeRepoWithChange();
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--scope", "staged"], { cwd: repo, env });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Unsupported review scope "staged"/i);
+  assert.match(result.stderr, /Use one of: auto, working-tree, branch, or pass --base <ref>/i);
+});
+
+test("adversarial review shows the reasoning summary Codex returns", () => {
+  const { repo, env } = makeRepoWithChange("with-reasoning");
+
+  const result = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Reasoning:/);
+  assert.match(result.stdout, /Inspected the prompt, gathered evidence, and checked the highest-risk paths first\./);
+});
+
+test("adversarial review reports progress on stderr, and not with --json", () => {
+  const { repo, env } = makeRepoWithChange();
+
+  const plain = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+  const json = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.match(plain.stderr, /\[codex\] Starting Codex review thread\./);
+  assert.match(plain.stderr, /\[codex\] Turn completed\./);
+  assert.equal(json.stderr, "");
+});
+
+for (const behavior of ["with-subagent", "with-late-subagent-message", "with-subagent-no-main-turn-completed"]) {
+  test(`adversarial review completes when Codex uses a subagent (${behavior})`, () => {
+    const { repo, env } = makeRepoWithChange(behavior);
+
+    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
+  });
+}
+
+test("adversarial review fails outside a git repository", () => {
+  const dir = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+
+  const result = run("node", [SCRIPT, "adversarial-review"], { cwd: dir, env: buildEnv(binDir) });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /must run inside a Git repository/);
+});
+
+test("adversarial review fails with an install hint when Codex is missing", () => {
+  const { repo } = makeRepoWithChange();
+  const onlyGit = makeTempDir();
+  fs.symlinkSync(run("which", ["git"]).stdout.trim(), path.join(onlyGit, "git"));
+
+  const result = run(process.execPath, [SCRIPT, "adversarial-review"], {
+    cwd: repo,
+    env: { PATH: onlyGit, CODEX_PLUGIN_MAINTENANCE: "off" }
+  });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Codex CLI is not installed/);
+  assert.match(result.stderr, /npm install -g @openai\/codex/);
+});
+
+test("adversarial review exits 1 with Codex's error when the turn fails", () => {
+  const { repo, env } = makeRepoWithChange("turn-fails");
+
+  const json = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const plain = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+
+  assert.equal(json.status, 1);
+  const payload = JSON.parse(json.stdout);
+  assert.equal(payload.result, null);
+  assert.equal(payload.parseError, "usage limit reached");
+  assert.equal(payload.codex.status, 1);
+  assert.equal(plain.status, 1);
+  assert.match(plain.stdout, /Codex did not return valid structured JSON\./);
+  assert.match(plain.stdout, /Parse error: usage limit reached/);
+  assert.match(plain.stderr, /\[codex\] Codex error: usage limit reached/);
+  assert.match(plain.stderr, /\[codex\] Turn failed\./);
+});
+
+test("adversarial review fails when the app-server exits before the turn completes", () => {
+  const { repo, env } = makeRepoWithChange("dies-mid-turn");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /codex app-server exited unexpectedly \(exit 3\)/);
+  assert.equal(result.stdout, "");
+});
+
+test("adversarial review leaves no process and no state behind", async () => {
+  const { repo, binDir, env } = makeRepoWithChange();
+  const pluginData = makeTempDir();
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], {
+    cwd: repo,
+    env: { ...env, CLAUDE_PLUGIN_DATA: pluginData }
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  await waitFor(() => processesMentioning(binDir).length === 0, { timeoutMs: 3000 }).catch(() => {});
+  assert.deepEqual(processesMentioning(binDir), [], "no Codex process is left");
+  assert.deepEqual(processesMentioning(repo), [], "no process works in the repository");
+  assert.deepEqual(fs.readdirSync(pluginData), [], "nothing is written to the plugin data directory");
+});
+
+test("a review that is terminated stops its Codex app-server", async () => {
+  const { repo, binDir, env } = makeRepoWithChange("never-completes");
+  let companion = null;
+
+  const finished = runAsync("node", [SCRIPT, "adversarial-review", "--json"], {
+    cwd: repo,
+    env,
+    onSpawn: (child) => {
+      companion = child;
+    }
+  });
+  await waitFor(() => processesMentioning(binDir).some((line) => line.includes("app-server")));
+
+  companion.kill("SIGTERM");
+  const result = await finished;
+
+  assert.notEqual(result.status, 0);
+  await waitFor(() => processesMentioning(binDir).length === 0, { timeoutMs: 3000 }).catch(() => {});
+  assert.deepEqual(processesMentioning(binDir), [], "the app-server is gone");
+});
+
+for (const command of ["review", "task", "task-worker", "setup", "status", "result", "cancel", "transfer"]) {
+  test(`the ${command} command is gone`, () => {
+    const { repo, env } = makeRepoWithChange();
+
+    const result = run("node", [SCRIPT, command], { cwd: repo, env });
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, new RegExp(`Unknown subcommand: ${command}`));
+    assert.match(result.stderr, /codex-companion\.mjs adversarial-review/);
+    assert.equal(result.stdout, "");
+  });
+}
+
+test("without a subcommand the companion prints its usage", () => {
+  const result = run("node", [SCRIPT], { cwd: ROOT, env: process.env });
+
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /codex-companion\.mjs adversarial-review \[--json\] \[--base <ref>\]/);
+  assert.doesNotMatch(result.stdout, /task|status|cancel|transfer|setup/);
+});

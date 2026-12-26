@@ -1,8 +1,9 @@
 {
   "name": "codex",
-  "version": "1.0.6",
-  "description": "Use Codex from Claude Code to review code or delegate tasks.",
+  "version": "2.0.0",
+  "description": "Ask Codex for an adversarial review of the current change.",
   "author": {
-    "name": "OpenAI"
-  }
+    "name": "janwillemkeizer"
+  },
+  "repository": "https://github.com/janwillemkeizer/codex-plugin-cc"
 }

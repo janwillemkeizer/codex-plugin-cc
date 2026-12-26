@@ -4,33 +4,25 @@
  * @typedef {import("./app-server-protocol").AppServerNotification} AppServerNotification
  * @typedef {import("./app-server-protocol").AppServerNotificationHandler} AppServerNotificationHandler
  * @typedef {import("./app-server-protocol").ClientInfo} ClientInfo
- * @typedef {import("./app-server-protocol").CodexAppServerClientOptions} CodexAppServerClientOptions
  * @typedef {import("./app-server-protocol").InitializeCapabilities} InitializeCapabilities
  */
 import fs from "node:fs";
-import net from "node:net";
 import process from "node:process";
 import { spawn } from "node:child_process";
 import readline from "node:readline";
-import { parseBrokerEndpoint } from "./broker-endpoint.mjs";
-import { ensureBrokerSession, loadBrokerSession } from "./broker-lifecycle.mjs";
-import { terminateProcessTree } from "./process.mjs";
 
 const PLUGIN_MANIFEST_URL = new URL("../../.claude-plugin/plugin.json", import.meta.url);
 const PLUGIN_MANIFEST = JSON.parse(fs.readFileSync(PLUGIN_MANIFEST_URL, "utf8"));
 
-export const BROKER_ENDPOINT_ENV = "CODEX_COMPANION_APP_SERVER_ENDPOINT";
-export const BROKER_BUSY_RPC_CODE = -32001;
-
 /** @type {ClientInfo} */
-const DEFAULT_CLIENT_INFO = {
+const CLIENT_INFO = {
   title: "Codex Plugin",
   name: "Claude Code",
   version: PLUGIN_MANIFEST.version ?? "0.0.0"
 };
 
 /** @type {InitializeCapabilities} */
-const DEFAULT_CAPABILITIES = {
+const CAPABILITIES = {
   experimentalApi: false,
   requestAttestation: false,
   optOutNotificationMethods: [
@@ -41,10 +33,6 @@ const DEFAULT_CAPABILITIES = {
   ]
 };
 
-function buildJsonRpcError(code, message, data) {
-  return data === undefined ? { code, message } : { code, message, data };
-}
-
 function createProtocolError(message, data) {
   const error = /** @type {ProtocolError} */ (new Error(message));
   error.data = data;
@@ -54,19 +42,27 @@ function createProtocolError(message, data) {
   return error;
 }
 
-class AppServerClientBase {
-  constructor(cwd, options = {}) {
+/**
+ * Talks JSON-RPC to a `codex app-server` child of this process. The child reads its requests from
+ * stdin, so it ends with this process: no app-server outlives the review that started it.
+ */
+export class CodexAppServerClient {
+  static async connect(cwd) {
+    const client = new CodexAppServerClient(cwd);
+    await client.initialize();
+    return client;
+  }
+
+  constructor(cwd) {
     this.cwd = cwd;
-    this.options = options;
     this.pending = new Map();
     this.nextId = 1;
     this.stderr = "";
     this.closed = false;
+    this.exitResolved = false;
     this.exitError = null;
     /** @type {AppServerNotificationHandler | null} */
     this.notificationHandler = null;
-    this.lineBuffer = "";
-    this.transport = "unknown";
 
     this.exitPromise = new Promise((resolve) => {
       this.resolveExit = resolve;
@@ -104,17 +100,6 @@ class AppServerClientBase {
     this.sendMessage({ method, params });
   }
 
-  handleChunk(chunk) {
-    this.lineBuffer += chunk;
-    let newlineIndex = this.lineBuffer.indexOf("\n");
-    while (newlineIndex !== -1) {
-      const line = this.lineBuffer.slice(0, newlineIndex);
-      this.lineBuffer = this.lineBuffer.slice(newlineIndex + 1);
-      this.handleLine(line);
-      newlineIndex = this.lineBuffer.indexOf("\n");
-    }
-  }
-
   handleLine(line) {
     if (!line.trim()) {
       return;
@@ -129,7 +114,10 @@ class AppServerClientBase {
     }
 
     if (message.id !== undefined && message.method) {
-      this.handleServerRequest(message);
+      this.sendMessage({
+        id: message.id,
+        error: { code: -32601, message: `Unsupported server request: ${message.method}` }
+      });
       return;
     }
 
@@ -153,13 +141,6 @@ class AppServerClientBase {
     }
   }
 
-  handleServerRequest(message) {
-    this.sendMessage({
-      id: message.id,
-      error: buildJsonRpcError(-32601, `Unsupported server request: ${message.method}`)
-    });
-  }
-
   handleExit(error) {
     if (this.exitResolved) {
       return;
@@ -175,24 +156,11 @@ class AppServerClientBase {
     this.resolveExit(undefined);
   }
 
-  sendMessage(_message) {
-    throw new Error("sendMessage must be implemented by subclasses.");
-  }
-}
-
-class SpawnedCodexAppServerClient extends AppServerClientBase {
-  constructor(cwd, options = {}) {
-    super(cwd, options);
-    this.transport = "direct";
-  }
-
   async initialize() {
     this.proc = spawn("codex", ["app-server"], {
       cwd: this.cwd,
-      env: this.options.env ?? process.env,
-      stdio: ["pipe", "pipe", "pipe"],
-      shell: process.platform === "win32" ? (process.env.SHELL || true) : false,
-      windowsHide: true
+      env: process.env,
+      stdio: ["pipe", "pipe", "pipe"]
     });
 
     this.proc.stdout.setEncoding("utf8");
@@ -222,10 +190,7 @@ class SpawnedCodexAppServerClient extends AppServerClientBase {
       this.handleLine(line);
     });
 
-    await this.request("initialize", {
-      clientInfo: this.options.clientInfo ?? DEFAULT_CLIENT_INFO,
-      capabilities: this.options.capabilities ?? DEFAULT_CAPABILITIES
-    });
+    await this.request("initialize", { clientInfo: CLIENT_INFO, capabilities: CAPABILITIES });
     this.notify("initialized", {});
   }
 
@@ -243,112 +208,22 @@ class SpawnedCodexAppServerClient extends AppServerClientBase {
 
     if (this.proc && !this.proc.killed) {
       this.proc.stdin.end();
+      // Closing stdin ends the app-server; this is for one that does not listen.
       setTimeout(() => {
-        if (this.proc && !this.proc.killed && this.proc.exitCode === null) {
-          // On Windows with shell: true, the direct child is cmd.exe.
-          // Use terminateProcessTree to kill the entire tree including
-          // the grandchild node process.
-          if (process.platform === "win32") {
-            try {
-              terminateProcessTree(this.proc.pid);
-            } catch {
-              // Best-effort cleanup inside an unref'd timer — swallow errors
-              // to avoid crashing the host process during shutdown.
-            }
-          } else {
-            this.proc.kill("SIGTERM");
-          }
+        if (this.proc.exitCode === null) {
+          this.proc.kill("SIGTERM");
         }
-      }, 50).unref?.();
+      }, 50).unref();
     }
 
     await this.exitPromise;
   }
 
   sendMessage(message) {
-    const line = `${JSON.stringify(message)}\n`;
     const stdin = this.proc?.stdin;
     if (!stdin) {
       throw new Error("codex app-server stdin is not available.");
     }
-    stdin.write(line);
-  }
-}
-
-class BrokerCodexAppServerClient extends AppServerClientBase {
-  constructor(cwd, options = {}) {
-    super(cwd, options);
-    this.transport = "broker";
-    this.endpoint = options.brokerEndpoint;
-  }
-
-  async initialize() {
-    await new Promise((resolve, reject) => {
-      const target = parseBrokerEndpoint(this.endpoint);
-      this.socket = net.createConnection({ path: target.path });
-      this.socket.setEncoding("utf8");
-      this.socket.on("connect", resolve);
-      this.socket.on("data", (chunk) => {
-        this.handleChunk(chunk);
-      });
-      this.socket.on("error", (error) => {
-        if (!this.exitResolved) {
-          reject(error);
-        }
-        this.handleExit(error);
-      });
-      this.socket.on("close", () => {
-        this.handleExit(this.exitError);
-      });
-    });
-
-    await this.request("initialize", {
-      clientInfo: this.options.clientInfo ?? DEFAULT_CLIENT_INFO,
-      capabilities: this.options.capabilities ?? DEFAULT_CAPABILITIES
-    });
-    this.notify("initialized", {});
-  }
-
-  async close() {
-    if (this.closed) {
-      await this.exitPromise;
-      return;
-    }
-
-    this.closed = true;
-    if (this.socket) {
-      this.socket.end();
-    }
-    await this.exitPromise;
-  }
-
-  sendMessage(message) {
-    const line = `${JSON.stringify(message)}\n`;
-    const socket = this.socket;
-    if (!socket) {
-      throw new Error("codex app-server broker connection is not connected.");
-    }
-    socket.write(line);
-  }
-}
-
-export class CodexAppServerClient {
-  static async connect(cwd, options = {}) {
-    let brokerEndpoint = null;
-    if (!options.disableBroker) {
-      brokerEndpoint = options.brokerEndpoint ?? options.env?.[BROKER_ENDPOINT_ENV] ?? process.env[BROKER_ENDPOINT_ENV] ?? null;
-      if (!brokerEndpoint && options.reuseExistingBroker) {
-        brokerEndpoint = loadBrokerSession(cwd)?.endpoint ?? null;
-      }
-      if (!brokerEndpoint && !options.reuseExistingBroker) {
-        const brokerSession = await ensureBrokerSession(cwd, { env: options.env });
-        brokerEndpoint = brokerSession?.endpoint ?? null;
-      }
-    }
-    const client = brokerEndpoint
-      ? new BrokerCodexAppServerClient(cwd, { ...options, brokerEndpoint })
-      : new SpawnedCodexAppServerClient(cwd, options);
-    await client.initialize();
-    return client;
+    stdin.write(`${JSON.stringify(message)}\n`);
   }
 }
