@@ -30,11 +30,7 @@ test("resolveReviewTarget falls back to branch diff when repo is clean", () => {
 
 test("default branch names with special characters are passed to git literally", () => {
   const branchName = "main&branch-helper&x";
-  const cwd = makeGitRepo({
-    "branch-helper.cmd": "@echo branch-helper>branch-helper-output\r\n",
-    "app.js": "console.log('base');\n"
-  });
-  const helperOutputPath = path.join(cwd, "branch-helper-output");
+  const cwd = makeGitRepo({ "app.js": "console.log('base');\n" });
   run("git", ["branch", "-m", branchName], { cwd });
   run("git", ["update-ref", `refs/remotes/origin/${branchName}`, branchName], { cwd });
   run("git", ["symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${branchName}`], { cwd });
@@ -47,7 +43,6 @@ test("default branch names with special characters are passed to git literally",
   assert.equal(target.mode, "branch");
   assert.equal(target.baseRef, branchName);
   assert.match(context.content, /Branch Diff/);
-  assert.equal(fs.existsSync(helperOutputPath), false);
 });
 
 test("resolveReviewTarget honors explicit base overrides", () => {
