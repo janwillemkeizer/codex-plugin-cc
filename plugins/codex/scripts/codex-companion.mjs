@@ -22,10 +22,7 @@ const USAGE =
 
 // Claude Code passes the slash command's arguments as one string.
 function normalizeArgv(argv) {
-  if (argv.length === 1) {
-    return argv[0].trim() ? splitRawArgumentString(argv[0]) : [];
-  }
-  return argv;
+  return argv.length === 1 ? splitRawArgumentString(argv[0]) : argv;
 }
 
 function buildPrompt(context, focusText) {
