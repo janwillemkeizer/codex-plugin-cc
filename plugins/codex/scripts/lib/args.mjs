@@ -1,7 +1,4 @@
-export function parseArgs(argv, config = {}) {
-  const valueOptions = new Set(config.valueOptions ?? []);
-  const booleanOptions = new Set(config.booleanOptions ?? []);
-  const aliasMap = config.aliasMap ?? {};
+export function parseArgs(argv, { valueOptions, booleanOptions, aliasMap }) {
   const options = {};
   const positionals = [];
 
@@ -23,12 +20,12 @@ export function parseArgs(argv, config = {}) {
     const [rawKey, inlineValue] = dashes === "--" ? token.slice(2).split("=", 2) : [token.slice(1)];
     const key = aliasMap[rawKey] ?? rawKey;
 
-    if (booleanOptions.has(key)) {
+    if (booleanOptions.includes(key)) {
       options[key] = inlineValue !== "false";
       continue;
     }
 
-    if (valueOptions.has(key)) {
+    if (valueOptions.includes(key)) {
       const value = inlineValue ?? argv[index + 1];
       if (value === undefined) {
         throw new Error(`Missing value for ${dashes}${rawKey}`);
