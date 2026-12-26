@@ -23,7 +23,9 @@ Argument handling:
 
 Run:
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/codex-companion.mjs" adversarial-review "$ARGUMENTS"
+node "${CLAUDE_PLUGIN_ROOT}/scripts/codex-companion.mjs" adversarial-review --arguments-from-stdin <<'CODEX_ARGUMENTS'
+$ARGUMENTS
+CODEX_ARGUMENTS
 ```
 
 - If the raw arguments include `--background`, run that command with `Bash` and `run_in_background: true`, and tell the user: "Codex adversarial review started in the background."

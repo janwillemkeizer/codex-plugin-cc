@@ -94,6 +94,22 @@ test("adversarial review reviews a branch against --base", () => {
   assert.equal(payload.target.baseRef, "main");
 });
 
+test("adversarial review reads its arguments from stdin, with everything a shell would act on", () => {
+  const { repo, binDir, env } = makeRepoWithChange();
+  const focus = "is `date` or $HOME safe, and \"$(id)\"? don't guess";
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--arguments-from-stdin"], {
+    cwd: repo,
+    env,
+    input: `--model spark ${focus}\n`
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  const { model, prompt } = fakeState(binDir).lastTurnStart;
+  assert.equal(model, "spark");
+  assert.ok(prompt.includes("User focus: is `date` or $HOME safe, and \"$(id)\"? don't guess\n"), prompt);
+});
+
 test("adversarial review accepts its arguments as one quoted string", () => {
   const { repo, binDir, env } = makeRepoWithChange();
 

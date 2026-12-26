@@ -20,8 +20,11 @@ const REVIEW_NAME = "Adversarial Review";
 const USAGE =
   "Usage:\n  node scripts/codex-companion.mjs adversarial-review [--json] [--base <ref>] [--scope <auto|working-tree|branch>] [--model <model>] [--cwd <dir>] [focus text]\n";
 
-// Claude Code passes the slash command's arguments as one string.
+// The slash command passes its arguments as one text on stdin, where no shell reads them.
 function normalizeArgv(argv) {
+  if (argv.length === 1 && argv[0] === "--arguments-from-stdin") {
+    return splitRawArgumentString(fs.readFileSync(0, "utf8"));
+  }
   return argv.length === 1 ? splitRawArgumentString(argv[0]) : argv;
 }
 

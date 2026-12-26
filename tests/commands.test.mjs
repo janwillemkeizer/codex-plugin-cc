@@ -47,7 +47,12 @@ test("the adversarial review command runs the companion with the raw arguments a
 
   assert.match(source, /disable-model-invocation: true/);
   assert.match(source, /allowed-tools: Bash\(node:\*\)/);
-  assert.match(source, /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/codex-companion\.mjs" adversarial-review "\$ARGUMENTS"/);
+  // A quoted heredoc: the shell leaves the arguments as they are.
+  assert.ok(
+    source.includes(
+      `node "\${CLAUDE_PLUGIN_ROOT}/scripts/codex-companion.mjs" adversarial-review --arguments-from-stdin <<'CODEX_ARGUMENTS'\n$ARGUMENTS\nCODEX_ARGUMENTS\n`
+    )
+  );
   assert.match(source, /This command is review-only\./);
   assert.match(source, /Return the command stdout verbatim/);
   assert.match(source, /run_in_background: true/);
