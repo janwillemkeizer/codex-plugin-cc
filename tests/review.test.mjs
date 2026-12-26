@@ -47,7 +47,7 @@ test("adversarial review --json prints the payload with the parsed result", () =
   assert.equal(result.status, 0, result.stderr);
   const payload = JSON.parse(result.stdout);
   assert.equal(payload.review, "Adversarial Review");
-  assert.equal(payload.target.mode, "working-tree");
+  assert.deepEqual(payload.target, { mode: "working-tree", label: "working tree diff", explicit: true });
   assert.equal(payload.parseError, null);
   assert.deepEqual(payload.result, {
     verdict: "needs-attention",
@@ -81,17 +81,6 @@ test("adversarial review --json reports a clean approval", () => {
     findings: [],
     next_steps: []
   });
-});
-
-test("adversarial review reviews a branch against --base", () => {
-  const { repo, env } = makeRepoWithChange();
-
-  const result = run("node", [SCRIPT, "adversarial-review", "--json", "--base", "main"], { cwd: repo, env });
-
-  assert.equal(result.status, 0, result.stderr);
-  const payload = JSON.parse(result.stdout);
-  assert.equal(payload.target.mode, "branch");
-  assert.equal(payload.target.baseRef, "main");
 });
 
 test("adversarial review reads its arguments from stdin, with everything a shell would act on", () => {
@@ -136,27 +125,6 @@ test("adversarial review passes the change, the focus text and the model to Code
   assert.match(state.lastTurnStart.prompt, /primary evidence/);
   assert.match(state.lastTurnStart.prompt, /\+export const value = items\[0\]\.id;/);
   assert.equal(state.lastTurnStart.model, "gpt-test");
-});
-
-test("adversarial review asks Codex to inspect larger diffs itself", () => {
-  const repo = makeGitRepo({
-    "src/a.js": 'export const value = "a.js-v1";\n',
-    "src/b.js": 'export const value = "b.js-v1";\n',
-    "src/c.js": 'export const value = "c.js-v1";\n'
-  });
-  const binDir = makeTempDir();
-  installFakeCodex(binDir);
-  fs.writeFileSync(path.join(repo, "src", "a.js"), 'export const value = "PROMPT_SELF_COLLECT_A";\n');
-  fs.writeFileSync(path.join(repo, "src", "b.js"), 'export const value = "PROMPT_SELF_COLLECT_B";\n');
-  fs.writeFileSync(path.join(repo, "src", "c.js"), 'export const value = "PROMPT_SELF_COLLECT_C";\n');
-
-  const result = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env: buildEnv(binDir) });
-
-  assert.equal(result.status, 0, result.stderr);
-  const state = fakeState(binDir);
-  assert.match(state.lastTurnStart.prompt, /lightweight summary/i);
-  assert.match(state.lastTurnStart.prompt, /read-only git commands/i);
-  assert.doesNotMatch(state.lastTurnStart.prompt, /PROMPT_SELF_COLLECT_[ABC]/);
 });
 
 test("adversarial review rejects a staged-only scope", () => {

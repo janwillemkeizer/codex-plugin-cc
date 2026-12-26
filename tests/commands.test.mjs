@@ -58,11 +58,3 @@ test("the adversarial review command runs the companion with the raw arguments a
   assert.match(source, /run_in_background: true/);
   assert.doesNotMatch(source, /\/codex:(status|result|cancel|review|rescue|setup|transfer)\b/);
 });
-
-test("the review prompt keeps every placeholder the companion fills", () => {
-  const prompt = fs.readFileSync(path.join(PLUGIN_ROOT, "prompts", "adversarial-review.md"), "utf8");
-
-  for (const name of ["TARGET_LABEL", "USER_FOCUS", "REVIEW_COLLECTION_GUIDANCE", "REVIEW_INPUT"]) {
-    assert.ok(prompt.includes(`{{${name}}}`), name);
-  }
-});

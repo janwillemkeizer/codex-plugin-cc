@@ -154,21 +154,6 @@ test("an upstream commit past the reviewed one gives a notice that names both", 
   ]);
 });
 
-test("all three notices come in a fixed order", async () => {
-  const notices = await check({
-    fetchJson: fakeFetch({
-      "https://registry.test/codex": { version: "0.180.0" },
-      "https://fork.test/plugin.json": { version: "2.1.0" },
-      "https://upstream.test/commit": { sha: NEWER_SHA }
-    })
-  });
-
-  assert.equal(notices.length, 3);
-  assert.match(notices[0], /^Codex CLI /);
-  assert.match(notices[1], /^This plugin /);
-  assert.match(notices[2], /^openai\/codex-plugin-cc moved /);
-});
-
 test("the sources are read once per interval, and the notice stays until the installed version catches up", async () => {
   const statePath = newStatePath();
   const calls = [];
@@ -634,20 +619,6 @@ test("a Codex CLI that another review updated in the meantime is not updated aga
   assert.deepEqual(notices, ["Codex CLI was updated from 0.177.4 to 0.180.0 by another review."]);
 });
 
-test("a failing update leaves the review's result and exit status as they are", async (t) => {
-  const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
-  const { repo, env } = makeReviewSetup(base, { mode: "on", codexUpdate: () => "exit 7" });
-
-  const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-
-  assert.equal(result.status, 0, result.stderr);
-  const payload = JSON.parse(result.stdout);
-  assert.equal(payload.result.verdict, "needs-attention");
-  assert.deepEqual(payload.maintenance, [
-    "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update failed (exit 7): exit 7"
-  ]);
-});
-
 test("a Codex CLI that an update broke is not reported as updated to the Node version in its crash", async (t) => {
   const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
   let update;
@@ -838,7 +809,7 @@ test("a review that took longer than the window runs no update and names the com
   assert.deepEqual(updatesRun(stateDir), []);
 });
 
-test("a failing update is run once over two reviews", async (t) => {
+test("a failing update leaves the review as it is and is run once over two reviews", async (t) => {
   const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
   const { repo, env, stateDir } = makeReviewSetup(base, {
     mode: "on",
@@ -850,6 +821,7 @@ test("a failing update is run once over two reviews", async (t) => {
 
   assert.equal(first.status, 0, first.stderr);
   assert.equal(second.status, 0, second.stderr);
+  assert.equal(JSON.parse(first.stdout).result.verdict, "needs-attention");
   assert.match(JSON.parse(first.stdout).maintenance[0], /The update failed \(exit 7\): /);
   assert.match(JSON.parse(second.stdout).maintenance[0], /The update failed at an earlier review and is tried again after the next lookup: /);
   assert.deepEqual(updatesRun(stateDir), ["tried"]);

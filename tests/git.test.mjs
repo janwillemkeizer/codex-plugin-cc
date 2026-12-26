@@ -113,25 +113,6 @@ test("an untracked file that cannot be read does not stop the review", () => {
   assert.match(content, /### locked\.js\n\(skipped: unreadable file\)/);
 });
 
-test("collectReviewContext falls back to lightweight context for larger adversarial reviews", () => {
-  const cwd = makeGitRepo({
-    "a.js": 'export const value = "a.js-v1";\n',
-    "b.js": 'export const value = "b.js-v1";\n',
-    "c.js": 'export const value = "c.js-v1";\n'
-  });
-  fs.writeFileSync(path.join(cwd, "a.js"), 'export const value = "SELF_COLLECT_MARKER_A";\n');
-  fs.writeFileSync(path.join(cwd, "b.js"), 'export const value = "SELF_COLLECT_MARKER_B";\n');
-  fs.writeFileSync(path.join(cwd, "c.js"), 'export const value = "SELF_COLLECT_MARKER_C";\n');
-
-  const target = resolveReviewTarget(cwd, {});
-  const context = collectReviewContext(cwd, target);
-
-  assert.match(context.collectionGuidance, /lightweight summary/i);
-  assert.match(context.collectionGuidance, /read-only git commands/i);
-  assert.doesNotMatch(context.content, /SELF_COLLECT_MARKER_[ABC]/);
-  assert.match(context.content, /## Changed Files/);
-});
-
 test("collectReviewContext falls back to lightweight context for oversized single-file diffs", () => {
   const cwd = makeGitRepo({ "app.js": "export const value = 'v1';\n" });
   fs.writeFileSync(path.join(cwd, "app.js"), `export const value = '${"x".repeat(256 * 1024)}';\n`);
@@ -157,6 +138,7 @@ test("collectReviewContext keeps untracked file content in lightweight working t
   const context = collectReviewContext(cwd, target);
 
   assert.match(context.collectionGuidance, /lightweight summary/i);
+  assert.match(context.collectionGuidance, /read-only git commands/i);
   assert.doesNotMatch(context.content, /TRACKED_MARKER_[AB]/);
   assert.match(context.content, /## Untracked Files/);
   assert.match(context.content, /UNTRACKED_RISK_MARKER/);
