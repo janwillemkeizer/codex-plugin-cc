@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -279,21 +280,26 @@ test("findWork ignores a stored answer that is older than what is installed", ()
   assert.deepEqual(work, []);
 });
 
-async function withSources(answers, fn) {
+// A server that runs until the test ends. Returns its address and the paths that were asked for.
+async function serve(t, handler) {
   const hits = [];
   const server = http.createServer((request, response) => {
     hits.push(request.url);
-    const answer = answers[request.url];
-    response.writeHead(answer ? 200 : 404, { "content-type": "application/json" });
-    response.end(JSON.stringify(answer ?? {}));
+    handler(request, response);
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
-  try {
-    return await fn(base, hits);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-  }
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return { base: `http://127.0.0.1:${server.address().port}`, hits };
+}
+
+const ONLY_CLI_BEHIND = { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } };
+
+function answerWith(answers) {
+  return (request, response) => response.end(JSON.stringify(answers[request.url]));
 }
 
 // The update commands of a test only write to its own folders: `update-codex-cli` and
@@ -330,26 +336,22 @@ function makeReviewSetup(base, behavior = "review-ok", options = {}) {
   };
 }
 
-test("a review shows the maintenance notices after its result, and --json carries them in the payload", async () => {
-  await withSources(
-    { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } },
-    async (base, hits) => {
-      const { repo, env } = makeReviewSetup(base);
-      const notice = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli";
+test("a review shows the maintenance notices after its result, and --json carries them in the payload", async (t) => {
+  const { base, hits } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  const { repo, env } = makeReviewSetup(base);
+  const notice = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli";
 
-      const plain = await runAsync("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
-      assert.equal(plain.status, 0, plain.stderr);
-      assert.match(plain.stdout, /Verdict: needs-attention/);
-      assert.ok(plain.stdout.trimEnd().endsWith(`Plugin maintenance:\n- ${notice}`), plain.stdout);
+  const plain = await runAsync("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.match(plain.stdout, /Verdict: needs-attention/);
+  assert.ok(plain.stdout.trimEnd().endsWith(`Plugin maintenance:\n- ${notice}`), plain.stdout);
 
-      const json = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-      assert.equal(json.status, 0, json.stderr);
-      assert.deepEqual(JSON.parse(json.stdout).maintenance, [notice]);
-      assert.equal(json.stderr, `[codex-plugin] ${notice}\n`);
+  const json = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout).maintenance, [notice]);
+  assert.equal(json.stderr, `[codex-plugin] ${notice}\n`);
 
-      assert.deepEqual(hits.sort(), ["/codex", "/plugin", "/upstream"], "the second review reads no source");
-    }
-  );
+  assert.deepEqual(hits.sort(), ["/codex", "/plugin", "/upstream"], "the second review reads no source");
 });
 
 test("a review still succeeds when the maintenance sources are unreachable", async () => {
@@ -364,49 +366,33 @@ test("a review still succeeds when the maintenance sources are unreachable", asy
   assert.equal(result.stderr, "");
 });
 
-test("a review without usage left does not wait for maintenance sources that are slow to answer", async () => {
-  const held = [];
-  const server = http.createServer((request, response) => held.push(response));
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  try {
-    const { repo, env } = makeReviewSetup(`http://127.0.0.1:${server.address().port}`, "usage-exhausted");
+test("a review without usage left does not wait for maintenance sources that are slow to answer", async (t) => {
+  const { base, hits } = await serve(t, () => {});
+  const { repo, env } = makeReviewSetup(base, "usage-exhausted");
 
-    const started = Date.now();
-    const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-    const elapsed = Date.now() - started;
+  const started = Date.now();
+  const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const elapsed = Date.now() - started;
 
-    assert.equal(result.status, 1, result.stderr);
-    assert.equal(JSON.parse(result.stdout).usageLimitReached, true);
-    assert.equal(held.length, 3, "the lookups had started");
-    assert.ok(elapsed < 2000, `returned after ${elapsed} ms; a lookup waits up to 4000 ms`);
-    assert.equal(fs.existsSync(env.CODEX_PLUGIN_MAINTENANCE_STATE) && JSON.parse(fs.readFileSync(env.CODEX_PLUGIN_MAINTENANCE_STATE, "utf8")).checkedAt, null);
-  } finally {
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
-  }
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(JSON.parse(result.stdout).usageLimitReached, true);
+  assert.equal(hits.length, 3, "the lookups had started");
+  assert.ok(elapsed < 2000, `returned after ${elapsed} ms; a lookup waits up to 4000 ms`);
+  assert.equal(JSON.parse(fs.readFileSync(env.CODEX_PLUGIN_MAINTENANCE_STATE, "utf8")).checkedAt, null);
 });
 
-test("a review that succeeds waits for maintenance sources that answer after it", async () => {
-  const answers = { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } };
-  const server = http.createServer((request, response) => {
-    setTimeout(() => {
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify(answers[request.url]));
-    }, 1500);
+test("a review that succeeds waits for maintenance sources that answer after it", async (t) => {
+  const { base } = await serve(t, (request, response) => {
+    setTimeout(() => answerWith(ONLY_CLI_BEHIND)(request, response), 1500);
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  try {
-    const { repo, env } = makeReviewSetup(`http://127.0.0.1:${server.address().port}`);
+  const { repo, env } = makeReviewSetup(base);
 
-    const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
 
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout).maintenance, [
-      "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli"
-    ]);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-  }
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).maintenance, [
+    "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli"
+  ]);
 });
 
 const BEHIND = { codexCli: "0.180.0", plugin: "2.5.0", upstreamSha: NEWER_SHA };
@@ -605,101 +591,91 @@ function updatesRun(stateDir) {
   return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [];
 }
 
-test("a review carries out the updates itself, once, and reports what it did", async () => {
-  await withSources(
-    { "/codex": { version: "0.180.0" }, "/plugin": { version: "99.0.0" }, "/upstream": { sha: "a".repeat(40) } },
-    async (base) => {
-      const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", {
-        mode: "on",
-        codexUpdate: WRITE_CLI_UPDATE,
-        pluginUpdate: WRITE_PLUGIN_UPDATE
-      });
-
-      const first = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-      assert.equal(first.status, 0, first.stderr);
-      const payload = JSON.parse(first.stdout);
-      assert.equal(payload.result.verdict, "needs-attention");
-      assert.deepEqual(payload.maintenance, [
-        "Codex CLI updated from 0.177.4 to 0.180.0.",
-        `This plugin was updated from ${PLUGIN_VERSION} to 99.0.0. An open Claude Code session loads it after a restart.`
-      ]);
-      assert.deepEqual(updatesRun(stateDir), ["codex", "plugin"]);
-
-      const second = await runAsync("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
-      assert.equal(second.status, 0, second.stderr);
-      assert.match(second.stdout, /Verdict: needs-attention/);
-      assert.doesNotMatch(second.stdout, /Codex CLI/);
-      assert.deepEqual(updatesRun(stateDir), ["codex", "plugin", "plugin"], "the CLI is not updated twice");
-    }
+test("a review carries out the updates itself, once, and reports what it did", async (t) => {
+  const { base } = await serve(
+    t,
+    answerWith({ "/codex": { version: "0.180.0" }, "/plugin": { version: "99.0.0" }, "/upstream": { sha: "a".repeat(40) } })
   );
+  const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", {
+    mode: "on",
+    codexUpdate: WRITE_CLI_UPDATE,
+    pluginUpdate: WRITE_PLUGIN_UPDATE
+  });
+
+  const first = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  assert.equal(first.status, 0, first.stderr);
+  const payload = JSON.parse(first.stdout);
+  assert.equal(payload.result.verdict, "needs-attention");
+  assert.deepEqual(payload.maintenance, [
+    "Codex CLI updated from 0.177.4 to 0.180.0.",
+    `This plugin was updated from ${PLUGIN_VERSION} to 99.0.0. An open Claude Code session loads it after a restart.`
+  ]);
+  assert.deepEqual(updatesRun(stateDir), ["codex", "plugin"]);
+
+  const second = await runAsync("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /Verdict: needs-attention/);
+  assert.doesNotMatch(second.stdout, /Codex CLI/);
+  assert.deepEqual(updatesRun(stateDir), ["codex", "plugin", "plugin"], "the CLI is not updated twice");
 });
 
-test("a failing update leaves the review's result and exit status as they are", async () => {
-  await withSources(
-    { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } },
-    async (base) => {
-      const { repo, env } = makeReviewSetup(base, "review-ok", { mode: "on", codexUpdate: () => "exit 7" });
+test("a failing update leaves the review's result and exit status as they are", async (t) => {
+  const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  const { repo, env } = makeReviewSetup(base, "review-ok", { mode: "on", codexUpdate: () => "exit 7" });
 
-      const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
 
-      assert.equal(result.status, 0, result.stderr);
-      const payload = JSON.parse(result.stdout);
-      assert.equal(payload.result.verdict, "needs-attention");
-      assert.deepEqual(payload.maintenance, [
-        "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update failed (exit 7): exit 7"
-      ]);
-    }
-  );
+  assert.equal(result.status, 0, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.result.verdict, "needs-attention");
+  assert.deepEqual(payload.maintenance, [
+    "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update failed (exit 7): exit 7"
+  ]);
 });
 
-test("a review without usage left runs no update", async () => {
-  await withSources(
-    { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } },
-    async (base) => {
-      const { repo, env, stateDir } = makeReviewSetup(base, "usage-exhausted", { mode: "on", codexUpdate: WRITE_CLI_UPDATE });
-      fs.writeFileSync(
-        env.CODEX_PLUGIN_MAINTENANCE_STATE,
-        JSON.stringify({ checkedAt: new Date().toISOString(), remote: { codexCli: "0.180.0", plugin: "0.0.1", upstreamSha: "a".repeat(40) } })
-      );
-
-      const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-
-      assert.equal(result.status, 1, result.stderr);
-      const payload = JSON.parse(result.stdout);
-      assert.equal(payload.usageLimitReached, true);
-      assert.equal(payload.maintenance.length, 1);
-      assert.match(payload.maintenance[0], /^Codex CLI 0\.177\.4 is installed and 0\.180\.0 is available\. Update: /);
-      assert.deepEqual(updatesRun(stateDir), []);
-    }
+test("a review without usage left runs no update", async (t) => {
+  const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  const { repo, env, stateDir } = makeReviewSetup(base, "usage-exhausted", { mode: "on", codexUpdate: WRITE_CLI_UPDATE });
+  fs.writeFileSync(
+    env.CODEX_PLUGIN_MAINTENANCE_STATE,
+    JSON.stringify({ checkedAt: new Date().toISOString(), remote: { codexCli: "0.180.0", plugin: "0.0.1", upstreamSha: "a".repeat(40) } })
   );
+
+  const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.equal(result.status, 1, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.usageLimitReached, true);
+  assert.equal(payload.maintenance.length, 1);
+  assert.match(payload.maintenance[0], /^Codex CLI 0\.177\.4 is installed and 0\.180\.0 is available\. Update: /);
+  assert.deepEqual(updatesRun(stateDir), []);
 });
 
-test("a plugin version that Claude Code has installed next to this one is not installed again", async () => {
-  await withSources(
-    { "/codex": { version: "0.177.4" }, "/plugin": { version: "99.0.0" }, "/upstream": { sha: "a".repeat(40) } },
-    async (base) => {
-      const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", { mode: "on", pluginUpdate: WRITE_PLUGIN_UPDATE });
-      const cache = path.join(makeTempDir(), "cache", "openai-codex", "codex");
-      const installed = path.join(cache, PLUGIN_VERSION);
-      fs.cpSync(path.join(ROOT, "plugins", "codex"), installed, {
-        recursive: true,
-        filter: (source) => !source.includes(".generated")
-      });
-      fs.mkdirSync(path.join(cache, "99.0.0", ".claude-plugin"), { recursive: true });
-      fs.writeFileSync(path.join(cache, "99.0.0", ".claude-plugin", "plugin.json"), JSON.stringify({ version: "99.0.0" }));
-
-      const result = await runAsync("node", [path.join(installed, "scripts", "codex-companion.mjs"), "adversarial-review", "--json"], {
-        cwd: repo,
-        env
-      });
-
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(JSON.parse(result.stdout).maintenance, [
-        `This plugin is ${PLUGIN_VERSION} and 99.0.0 is installed. Restart Claude Code to load it.`
-      ]);
-      assert.deepEqual(updatesRun(stateDir), []);
-    }
+test("a plugin version that Claude Code has installed next to this one is not installed again", async (t) => {
+  const { base } = await serve(
+    t,
+    answerWith({ "/codex": { version: "0.177.4" }, "/plugin": { version: "99.0.0" }, "/upstream": { sha: "a".repeat(40) } })
   );
+  const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", { mode: "on", pluginUpdate: WRITE_PLUGIN_UPDATE });
+  const cache = path.join(makeTempDir(), "cache", "openai-codex", "codex");
+  const installed = path.join(cache, PLUGIN_VERSION);
+  fs.cpSync(path.join(ROOT, "plugins", "codex"), installed, {
+    recursive: true,
+    filter: (source) => !source.includes(".generated")
+  });
+  fs.mkdirSync(path.join(cache, "99.0.0", ".claude-plugin"), { recursive: true });
+  fs.writeFileSync(path.join(cache, "99.0.0", ".claude-plugin", "plugin.json"), JSON.stringify({ version: "99.0.0" }));
+
+  const result = await runAsync("node", [path.join(installed, "scripts", "codex-companion.mjs"), "adversarial-review", "--json"], {
+    cwd: repo,
+    env
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).maintenance, [
+    `This plugin is ${PLUGIN_VERSION} and 99.0.0 is installed. Restart Claude Code to load it.`
+  ]);
+  assert.deepEqual(updatesRun(stateDir), []);
 });
 
 test("a Codex CLI whose version cannot be read after the update is reported, and the other updates go on", () => {
@@ -816,47 +792,39 @@ test("a review that runs no update still says which update failed earlier", () =
   assert.deepEqual(besideAnotherReview.notices, [CLI_FAILED_EARLIER, PLUGIN_NOTICE]);
 });
 
-test("a review that took longer than the window runs no update and names the command", async () => {
-  await withSources(
-    { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } },
-    async (base) => {
-      const { repo, env, stateDir } = makeReviewSetup(base, "slow-review", {
-        mode: "on",
-        updateWithinSeconds: 1,
-        codexUpdate: WRITE_CLI_UPDATE
-      });
+test("a review that took longer than the window runs no update and names the command", async (t) => {
+  const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  const { repo, env, stateDir } = makeReviewSetup(base, "slow-review", {
+    mode: "on",
+    updateWithinSeconds: 1,
+    codexUpdate: WRITE_CLI_UPDATE
+  });
 
-      const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
 
-      assert.equal(result.status, 0, result.stderr);
-      const payload = JSON.parse(result.stdout);
-      assert.equal(payload.result.verdict, "needs-attention");
-      assert.equal(payload.maintenance.length, 1);
-      assert.match(payload.maintenance[0], /^Codex CLI 0\.177\.4 is installed and 0\.180\.0 is available\. Update: /);
-      assert.deepEqual(updatesRun(stateDir), []);
-    }
-  );
+  assert.equal(result.status, 0, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.result.verdict, "needs-attention");
+  assert.equal(payload.maintenance.length, 1);
+  assert.match(payload.maintenance[0], /^Codex CLI 0\.177\.4 is installed and 0\.180\.0 is available\. Update: /);
+  assert.deepEqual(updatesRun(stateDir), []);
 });
 
-test("a failing update is run once over two reviews", async () => {
-  await withSources(
-    { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } },
-    async (base) => {
-      const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", {
-        mode: "on",
-        codexUpdate: (binDir, dir) => `echo tried >> "${path.join(dir, "updates.log")}"; exit 7`
-      });
+test("a failing update is run once over two reviews", async (t) => {
+  const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", {
+    mode: "on",
+    codexUpdate: (binDir, dir) => `echo tried >> "${path.join(dir, "updates.log")}"; exit 7`
+  });
 
-      const first = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-      const second = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const first = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const second = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
 
-      assert.equal(first.status, 0, first.stderr);
-      assert.equal(second.status, 0, second.stderr);
-      assert.match(JSON.parse(first.stdout).maintenance[0], /The update failed \(exit 7\): /);
-      assert.match(JSON.parse(second.stdout).maintenance[0], /The update failed at an earlier review and is tried again after the next lookup: /);
-      assert.deepEqual(updatesRun(stateDir), ["tried"]);
-    }
-  );
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(JSON.parse(first.stdout).maintenance[0], /The update failed \(exit 7\): /);
+  assert.match(JSON.parse(second.stdout).maintenance[0], /The update failed at an earlier review and is tried again after the next lookup: /);
+  assert.deepEqual(updatesRun(stateDir), ["tried"]);
 });
 
 test("the plugin needs a Node.js that has AbortSignal.any", () => {
