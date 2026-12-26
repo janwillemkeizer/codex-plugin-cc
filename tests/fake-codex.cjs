@@ -9,15 +9,10 @@ const STATE_PATH = path.join(__dirname, "fake-codex-state.json");
 const BEHAVIOR = JSON.parse(fs.readFileSync(path.join(__dirname, "fake-codex-config.json"), "utf8")).behavior;
 const SUBAGENT_BEHAVIORS = ["with-subagent", "with-late-subagent-message", "with-subagent-no-main-turn-completed", "subagent-error"];
 
-function loadState() {
-  if (!fs.existsSync(STATE_PATH)) {
-    return { nextThreadId: 1, nextTurnId: 1, lastTurnStart: null };
-  }
-  return JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
-}
+const state = { nextThreadId: 1, nextTurnId: 1, lastTurnStart: null };
 
-function saveState(state) {
-  fs.writeFileSync(STATE_PATH, JSON.stringify(state, null, 2));
+function saveState() {
+  fs.writeFileSync(STATE_PATH, JSON.stringify(state));
 }
 
 function send(message) {
@@ -201,7 +196,7 @@ if (args[0] !== "app-server") {
   process.exit(1);
 }
 
-saveState(loadState());
+saveState();
 if (BEHAVIOR === "does-not-stop") {
   process.on("SIGTERM", () => {});
   // It ends by itself after the time a test waits, so a test that fails leaves no process behind.
@@ -209,12 +204,7 @@ if (BEHAVIOR === "does-not-stop") {
 }
 
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
-  if (!line.trim()) {
-    return;
-  }
-
   const message = JSON.parse(line);
-  const state = loadState();
 
   switch (message.method) {
     case "initialize":
@@ -238,7 +228,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 
     case "thread/start": {
       const threadId = "thr_" + state.nextThreadId++;
-      saveState(state);
+      saveState();
       send({ id: message.id, result: { thread: { id: threadId, cwd: message.params.cwd } } });
       send({ method: "thread/started", params: { thread: { id: threadId } } });
       if (BEHAVIOR === "dies-during-prompt") {
@@ -255,7 +245,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         model: message.params.model,
         prompt: message.params.input.map((item) => item.text).join("\n")
       };
-      saveState(state);
+      saveState();
       send({ id: message.id, result: { turn: buildTurn(turnId) } });
 
       if (BEHAVIOR === "dies-mid-turn") {
@@ -263,7 +253,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       } else if (SUBAGENT_BEHAVIORS.includes(BEHAVIOR)) {
         const subThreadId = "thr_" + state.nextThreadId++;
         const subTurnId = "turn_" + state.nextTurnId++;
-        saveState(state);
+        saveState();
         runSubagentTurn(threadId, turnId, subThreadId, subTurnId, reviewPayload());
       } else {
         runPlainTurn(threadId, turnId, reviewPayload());
