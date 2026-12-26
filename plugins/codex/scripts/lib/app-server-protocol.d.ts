@@ -9,7 +9,7 @@ import type {
   GetAccountRateLimitsParams,
   GetAccountRateLimitsResponse,
   ThreadItem,
-  ThreadStartParams as RawThreadStartParams,
+  ThreadStartParams,
   ThreadStartResponse,
   Turn,
   TurnStartParams,
@@ -17,9 +17,7 @@ import type {
   UserInput
 } from "../../.generated/app-server-types/v2/index.js";
 
-export type { ClientInfo, GetAccountRateLimitsResponse, InitializeCapabilities, ThreadItem, Turn, UserInput };
-
-export type ThreadStartParams = Omit<RawThreadStartParams, "persistExtendedHistory">;
+export type { ClientInfo, GetAccountRateLimitsResponse, InitializeCapabilities, ThreadItem, ThreadStartParams, Turn, UserInput };
 
 export interface AppServerMethodMap {
   initialize: { params: InitializeParams; result: InitializeResponse };
