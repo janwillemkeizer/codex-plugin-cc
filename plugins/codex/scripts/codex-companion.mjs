@@ -27,7 +27,6 @@ function normalizeArgv(argv) {
 
 function buildPrompt(context, focusText) {
   return interpolateTemplate(loadPromptTemplate(ROOT_DIR, "adversarial-review"), {
-    REVIEW_KIND: REVIEW_NAME,
     TARGET_LABEL: context.target.label,
     USER_FOCUS: focusText || "No extra focus provided.",
     REVIEW_COLLECTION_GUIDANCE: context.collectionGuidance,
