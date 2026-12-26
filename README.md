@@ -66,9 +66,10 @@ per seven days and compares them with what is installed at every review:
 | This plugin | the installed version against the one on this fork's `main` | the review runs `plugin.update`; an open Claude Code session loads the new version after a restart |
 | Upstream | the newest commit of `openai/codex-plugin-cc` against `upstream.reviewedSha` | the review gives the order to carry out "When upstream moves" below |
 
-The review prints its result first and then carries out the updates. Each one ends in a notice
-under the result (in the `maintenance` field with `--json`): what was updated, which command failed
-with which exit status, or what is left to do. A failed update never changes the review's result or
+The review prints its result first and then carries out the updates. With `--json` it carries them
+out first, because the payload holds their notices. Each update ends in a notice under the result
+(in the `maintenance` field with `--json`): what was updated, which command failed with which exit
+status, or what is left to do. A failed update never changes the review's result or
 exit status. It is not run again until the next lookup, so a command that cannot succeed on this
 machine runs once per seven days and not at every review.
 
