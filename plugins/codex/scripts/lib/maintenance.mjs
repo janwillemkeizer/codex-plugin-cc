@@ -213,7 +213,7 @@ function takeLock(lockPath, now) {
  * An update that failed is run again only after the next complete lookup. It never throws.
  *
  * @param {ReturnType<typeof findWork>} work
- * @param {{ readCodexVersion: () => string, pluginInstalled: (version: string) => boolean, reviewStartedAt?: Date, env?: NodeJS.ProcessEnv, config?: { updateWithinSeconds: number }, statePath?: string, run?: (command: string) => { status: number | null, signal: string | null }, now?: Date }} options
+ * @param {{ readCodexVersion: () => string, pluginInstalled: (version: string) => boolean, reviewStartedAt?: Date, env?: NodeJS.ProcessEnv, run?: (command: string) => { status: number | null, signal: string | null }, now?: Date }} options
  */
 export function carryOutMaintenance(work, options) {
   const env = options.env ?? process.env;
@@ -223,7 +223,7 @@ export function carryOutMaintenance(work, options) {
   }
 
   try {
-    const statePath = options.statePath ?? resolveStatePath(env);
+    const statePath = resolveStatePath(env);
     const state = readState(statePath);
     const failedEarlier = (item) => Boolean(item.command) && state.failed[item.kind] === item.available;
     const left = (item) => {
@@ -237,7 +237,7 @@ export function carryOutMaintenance(work, options) {
     }
 
     const now = options.now ?? new Date();
-    const config = options.config ?? loadConfig(env);
+    const config = loadConfig(env);
     const outOfTime = options.reviewStartedAt && now - options.reviewStartedAt > config.updateWithinSeconds * 1000;
     const lockPath = `${statePath}.lock`;
     if (outOfTime || !takeLock(lockPath, now)) {
@@ -284,8 +284,8 @@ export async function checkMaintenance(options) {
   }
 
   try {
-    const config = options.config ?? loadConfig(env);
-    const statePath = options.statePath ?? resolveStatePath(env);
+    const config = loadConfig(env);
+    const statePath = resolveStatePath(env);
     const now = options.now ?? new Date();
     let state = readState(statePath);
 

@@ -65,11 +65,16 @@ function newStatePath() {
   return path.join(makeTempDir(), "maintenance.json");
 }
 
-async function check(overrides = {}) {
+const CONFIG_PATH = path.join(makeTempDir(), "config.json");
+fs.writeFileSync(CONFIG_PATH, JSON.stringify(CONFIG));
+
+function maintenanceEnv(statePath, env) {
+  return { CODEX_PLUGIN_MAINTENANCE_CONFIG: CONFIG_PATH, CODEX_PLUGIN_MAINTENANCE_STATE: statePath, ...env };
+}
+
+async function check({ statePath = path.join(makeTempDir(), "state", "maintenance.json"), env, ...overrides } = {}) {
   const work = await checkMaintenance({
-    env: {},
-    config: CONFIG,
-    statePath: path.join(makeTempDir(), "state", "maintenance.json"),
+    env: maintenanceEnv(statePath, env),
     codexVersionText: "codex-cli 0.177.4",
     pluginVersion: "2.0.0",
     now: NOW,
@@ -408,15 +413,12 @@ function failingUpdate() {
   return { status: 1, signal: null };
 }
 
-function carryOut(remote, overrides = {}) {
+function carryOut(remote, { statePath = newStatePath(), env, ...overrides } = {}) {
   const commands = [];
-  const statePath = newStatePath();
   const notices = carryOutMaintenance(
     findWork({ config: CONFIG, remote, codexVersionText: "codex-cli 0.177.4", pluginVersion: "2.0.0" }),
     {
-      env: {},
-      config: CONFIG,
-      statePath,
+      env: maintenanceEnv(statePath, env),
       run: (command) => {
         commands.push(command);
         return { status: 0, signal: null };
@@ -426,7 +428,7 @@ function carryOut(remote, overrides = {}) {
       ...overrides
     }
   );
-  return { notices, commands, lockPath: `${overrides.statePath ?? statePath}.lock` };
+  return { notices, commands, lockPath: `${statePath}.lock` };
 }
 
 test("carrying out maintenance updates the Codex CLI and the plugin, and leaves upstream as an order", () => {
