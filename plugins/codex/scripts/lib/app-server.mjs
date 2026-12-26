@@ -48,7 +48,6 @@ export class CodexAppServerClient {
     this.pending = new Map();
     this.nextId = 1;
     this.stderr = "";
-    this.closed = false;
     this.exitResolved = false;
     this.exitError = null;
     /** @type {AppServerNotificationHandler | null} */
@@ -70,10 +69,6 @@ export class CodexAppServerClient {
    * @returns {Promise<import("./app-server-protocol").AppServerResponse<M>>}
    */
   request(method, params) {
-    if (this.closed) {
-      throw new Error("codex app-server client is closed.");
-    }
-
     const id = this.nextId;
     this.nextId += 1;
 
@@ -81,13 +76,6 @@ export class CodexAppServerClient {
       this.pending.set(id, { resolve, reject, method });
       this.sendMessage({ id, method, params });
     });
-  }
-
-  notify(method, params = {}) {
-    if (this.closed) {
-      return;
-    }
-    this.sendMessage({ method, params });
   }
 
   handleLine(line) {
@@ -181,39 +169,23 @@ export class CodexAppServerClient {
     });
 
     await this.request("initialize", { clientInfo: CLIENT_INFO, capabilities: CAPABILITIES });
-    this.notify("initialized", {});
+    this.sendMessage({ method: "initialized", params: {} });
   }
 
   async close() {
-    if (this.closed) {
-      await this.exitPromise;
-      return;
-    }
-
-    this.closed = true;
-
-    if (this.readline) {
-      this.readline.close();
-    }
-
-    if (this.proc && !this.proc.killed) {
-      this.proc.stdin.end();
-      // Closing stdin ends the app-server; this is for one that does not listen.
-      setTimeout(() => {
-        if (this.proc.exitCode === null) {
-          this.proc.kill("SIGTERM");
-        }
-      }, 50).unref();
-    }
+    this.readline.close();
+    this.proc.stdin.end();
+    // Closing stdin ends the app-server; this is for one that does not listen.
+    setTimeout(() => {
+      if (this.proc.exitCode === null) {
+        this.proc.kill("SIGTERM");
+      }
+    }, 50).unref();
 
     await this.exitPromise;
   }
 
   sendMessage(message) {
-    const stdin = this.proc?.stdin;
-    if (!stdin) {
-      throw new Error("codex app-server stdin is not available.");
-    }
-    stdin.write(`${JSON.stringify(message)}\n`);
+    this.proc.stdin.write(`${JSON.stringify(message)}\n`);
   }
 }
