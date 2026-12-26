@@ -330,8 +330,8 @@ async function captureTurn(client, threadId, startRequest, onProgress) {
     }
 
     // An app-server that exits mid-turn sends no completion: its exit ends the wait.
-    const exited = client.exitPromise.then(() => {
-      throw client.exitError ?? new Error("codex app-server exited before the turn completed.");
+    const exited = client.exitPromise.then((error) => {
+      throw error ?? new Error("codex app-server exited before the turn completed.");
     });
     exited.catch(() => {});
     return await Promise.race([state.completion, exited]);

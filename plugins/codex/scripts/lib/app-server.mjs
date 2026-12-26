@@ -48,11 +48,10 @@ export class CodexAppServerClient {
     this.pending = new Map();
     this.nextId = 1;
     this.stderr = "";
-    this.exitResolved = false;
-    this.exitError = null;
     /** @type {AppServerNotificationHandler | null} */
     this.notificationHandler = null;
 
+    // Resolves with the error that ended the app-server, or null when it ended normally.
     this.exitPromise = new Promise((resolve) => {
       this.resolveExit = resolve;
     });
@@ -120,18 +119,11 @@ export class CodexAppServerClient {
   }
 
   handleExit(error) {
-    if (this.exitResolved) {
-      return;
-    }
-
-    this.exitResolved = true;
-    this.exitError = error ?? null;
-
     for (const pending of this.pending.values()) {
-      pending.reject(this.exitError ?? new Error("codex app-server connection closed."));
+      pending.reject(error ?? new Error("codex app-server connection closed."));
     }
     this.pending.clear();
-    this.resolveExit(undefined);
+    this.resolveExit(error);
   }
 
   async initialize() {
