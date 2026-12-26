@@ -197,3 +197,49 @@ test("untracked files are sent along up to a total, and named beyond it", () => 
   assert.match(content, /### new-39\.txt\n\(not included: read this file yourself\)/);
   assert.match(collectionGuidance, /lightweight summary/);
 });
+
+test("a base branch that only origin has is found", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  run("git", ["update-ref", "refs/remotes/origin/main", "main"], { cwd });
+  run("git", ["checkout", "-q", "-b", "feature"], { cwd });
+  run("git", ["branch", "-D", "main"], { cwd });
+
+  assert.equal(resolveReviewTarget(cwd, {}).baseRef, "origin/main");
+});
+
+test("a scope that does not exist is refused with the ones that do", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+
+  assert.throws(
+    () => resolveReviewTarget(cwd, { scope: "staged" }),
+    /^Error: Unsupported review scope "staged"\. Use one of: auto, working-tree, branch, or pass --base <ref>\.$/
+  );
+});
+
+test("the target says whether the user chose it", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+
+  assert.equal(resolveReviewTarget(cwd, {}).explicit, false);
+  assert.equal(resolveReviewTarget(cwd, { scope: "working-tree" }).explicit, true);
+  assert.equal(resolveReviewTarget(cwd, { base: "main" }).explicit, true);
+});
+
+test("a review without a branch checked out names HEAD", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  assert.equal(collectReviewContext(cwd, resolveReviewTarget(cwd, {})).branch, "main");
+
+  run("git", ["checkout", "-q", "--detach"], { cwd });
+
+  assert.equal(collectReviewContext(cwd, resolveReviewTarget(cwd, {})).branch, "HEAD");
+});
+
+test("a new file is sent along up to 24 KiB, and a larger one is named with its size", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  fs.writeFileSync(path.join(cwd, "at-limit.txt"), "a".repeat(24 * 1024));
+  fs.writeFileSync(path.join(cwd, "too-large.txt"), "b".repeat(24 * 1024 + 1));
+
+  const { content } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+
+  assert.match(content, /### at-limit\.txt\n```\naaa/);
+  assert.match(content, /### too-large\.txt\n\(skipped: 24577 bytes exceeds 24576 byte limit\)/);
+});
