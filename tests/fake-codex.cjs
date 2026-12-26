@@ -204,7 +204,8 @@ if (args[0] !== "app-server") {
 saveState(loadState());
 if (BEHAVIOR === "does-not-stop") {
   process.on("SIGTERM", () => {});
-  setInterval(() => {}, 1000);
+  // It ends by itself after the time a test waits, so a test that fails leaves no process behind.
+  setTimeout(() => process.exit(), 12000);
 }
 
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
