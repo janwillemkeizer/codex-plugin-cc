@@ -11,8 +11,9 @@ export function runCommand(command, args, options) {
   return {
     command,
     args,
-    status: result.status ?? 0,
-    signal: result.signal ?? null,
+    // null for a command that a signal ended.
+    status: result.status,
+    signal: result.signal,
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
     error: result.error ?? null
