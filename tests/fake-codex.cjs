@@ -69,11 +69,20 @@ function rateLimits() {
   };
 }
 
-function finalAnswer(threadId, turnId, text) {
-  return {
-    method: "item/completed",
-    params: { threadId, turnId, item: { type: "agentMessage", id: "msg_" + turnId, text, phase: "final_answer" } }
-  };
+function sendTurnStarted(threadId, turnId) {
+  send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
+}
+
+function sendTurnCompleted(threadId, turnId, status = "completed") {
+  send({ method: "turn/completed", params: { threadId, turn: buildTurn(turnId, status) } });
+}
+
+function sendMessage(threadId, turnId, text, phase = "final_answer") {
+  send({ method: "item/completed", params: { threadId, turnId, item: { type: "agentMessage", id: "msg_" + turnId, text, phase } } });
+}
+
+function sendError(threadId, turnId, willRetry, message, codexErrorInfo = "other") {
+  send({ method: "error", params: { threadId, turnId, willRetry, error: { message, codexErrorInfo } } });
 }
 
 function collabToolCall(lifecycle, threadId, turnId, subThreadId) {
@@ -97,55 +106,80 @@ function collabToolCall(lifecycle, threadId, turnId, subThreadId) {
 
 function runSubagentTurn(threadId, turnId, subThreadId, subTurnId, payload) {
   send({ method: "thread/started", params: { thread: { id: subThreadId, name: "design-challenger" } } });
-  send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
+  sendTurnStarted(threadId, turnId);
   send(collabToolCall("started", threadId, turnId, subThreadId));
   if (BEHAVIOR === "with-late-subagent-message") {
-    send(finalAnswer(threadId, turnId, payload));
+    sendMessage(threadId, turnId, payload);
   }
-  send({ method: "turn/started", params: { threadId: subThreadId, turn: buildTurn(subTurnId) } });
-  send({
-    method: "item/completed",
-    params: {
-      threadId: subThreadId,
-      turnId: subTurnId,
-      item: { type: "agentMessage", id: "msg_" + subTurnId, text: "The design assumes retries are harmless.", phase: "analysis" }
-    }
-  });
+  sendTurnStarted(subThreadId, subTurnId);
+  sendMessage(subThreadId, subTurnId, "The design assumes retries are harmless.", "analysis");
   if (BEHAVIOR === "subagent-error") {
-    send({
-      method: "error",
-      params: { threadId: subThreadId, turnId: subTurnId, willRetry: false, error: { message: "subagent stream dropped", codexErrorInfo: "other" } }
-    });
+    sendError(subThreadId, subTurnId, false, "subagent stream dropped");
   }
-  send({ method: "turn/completed", params: { threadId: subThreadId, turn: buildTurn(subTurnId, "completed") } });
+  sendTurnCompleted(subThreadId, subTurnId);
   send(collabToolCall("completed", threadId, turnId, subThreadId));
   if (BEHAVIOR !== "with-late-subagent-message") {
-    send(finalAnswer(threadId, turnId, payload));
+    sendMessage(threadId, turnId, payload);
   }
   if (BEHAVIOR !== "with-subagent-no-main-turn-completed") {
-    send({ method: "turn/completed", params: { threadId, turn: buildTurn(turnId, "completed") } });
+    sendTurnCompleted(threadId, turnId);
   }
 }
 
 function runPlainTurn(threadId, turnId, payload) {
-  send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
-  if (BEHAVIOR === "with-reasoning") {
-    send({
-      method: "item/completed",
-      params: {
-        threadId,
-        turnId,
-        item: {
-          type: "reasoning",
-          id: "reasoning_" + turnId,
-          summary: ["Inspected the prompt, gathered evidence, and checked the highest-risk paths first."],
-          content: []
+  const answer = () => {
+    sendMessage(threadId, turnId, payload);
+    sendTurnCompleted(threadId, turnId);
+  };
+
+  sendTurnStarted(threadId, turnId);
+  switch (BEHAVIOR) {
+    case "turn-fails":
+      sendError(threadId, turnId, true, "stream disconnected");
+      sendTurnCompleted(threadId, turnId, "failed");
+      break;
+    // No turn/completed follows an error without a retry: the error alone has to end the review.
+    case "usage-limit-mid-turn":
+      sendError(threadId, turnId, false, "You've hit your usage limit. Try again at 1:36 AM.", "usageLimitExceeded");
+      break;
+    case "usage-limit-after-commentary":
+      sendMessage(threadId, turnId, "Reading the diff first.", "commentary");
+      sendError(threadId, turnId, false, "You've hit your usage limit. Try again at 1:36 AM.", "usageLimitExceeded");
+      break;
+    case "spend-limit-mid-turn":
+      sendError(threadId, turnId, false, "The project budget is spent.", "projectSpendLimitExceeded");
+      break;
+    case "fatal-error-mid-turn":
+      sendError(threadId, turnId, false, "The model was not found.", "modelNotFound");
+      break;
+    case "never-completes":
+      break;
+    case "slow-review":
+      setTimeout(answer, 1500);
+      break;
+    case "retried-error":
+      sendError(threadId, turnId, true, "Reconnecting... 1/5");
+      answer();
+      break;
+    case "with-reasoning":
+      send({
+        method: "item/completed",
+        params: {
+          threadId,
+          turnId,
+          item: {
+            type: "reasoning",
+            id: "reasoning_" + turnId,
+            summary: ["Inspected the prompt, gathered evidence, and checked the highest-risk paths first."],
+            content: []
+          }
         }
-      }
-    });
+      });
+      answer();
+      break;
+    default:
+      answer();
   }
-  send(finalAnswer(threadId, turnId, payload));
-  send({ method: "turn/completed", params: { threadId, turn: buildTurn(turnId, "completed") } });
 }
 
 const args = process.argv.slice(2);
@@ -217,42 +251,6 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 
       if (BEHAVIOR === "dies-mid-turn") {
         process.stdout.write("", () => process.exit(3));
-      } else if (BEHAVIOR === "turn-fails") {
-        send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
-        send({ method: "error", params: { threadId, turnId, willRetry: true, error: { message: "stream disconnected", codexErrorInfo: "other" } } });
-        send({ method: "turn/completed", params: { threadId, turn: buildTurn(turnId, "failed") } });
-      } else if (BEHAVIOR === "usage-limit-mid-turn" || BEHAVIOR === "spend-limit-mid-turn" || BEHAVIOR === "fatal-error-mid-turn") {
-        // No turn/completed follows: the error alone has to end the review.
-        const errors = {
-          "usage-limit-mid-turn": { message: "You've hit your usage limit. Try again at 1:36 AM.", codexErrorInfo: "usageLimitExceeded" },
-          "spend-limit-mid-turn": { message: "The project budget is spent.", codexErrorInfo: "projectSpendLimitExceeded" },
-          "fatal-error-mid-turn": { message: "The model was not found.", codexErrorInfo: "modelNotFound" }
-        };
-        send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
-        send({ method: "error", params: { threadId, turnId, willRetry: false, error: errors[BEHAVIOR] } });
-      } else if (BEHAVIOR === "usage-limit-after-commentary") {
-        send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
-        send({
-          method: "item/completed",
-          params: { threadId, turnId, item: { type: "agentMessage", id: "note_" + turnId, text: "Reading the diff first.", phase: "commentary" } }
-        });
-        send({
-          method: "error",
-          params: { threadId, turnId, willRetry: false, error: { message: "You've hit your usage limit. Try again at 1:36 AM.", codexErrorInfo: "usageLimitExceeded" } }
-        });
-      } else if (BEHAVIOR === "slow-review") {
-        send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
-        setTimeout(() => {
-          send(finalAnswer(threadId, turnId, reviewPayload()));
-          send({ method: "turn/completed", params: { threadId, turn: buildTurn(turnId, "completed") } });
-        }, 1500);
-      } else if (BEHAVIOR === "retried-error") {
-        send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
-        send({ method: "error", params: { threadId, turnId, willRetry: true, error: { message: "Reconnecting... 1/5", codexErrorInfo: "other" } } });
-        send(finalAnswer(threadId, turnId, reviewPayload()));
-        send({ method: "turn/completed", params: { threadId, turn: buildTurn(turnId, "completed") } });
-      } else if (BEHAVIOR === "never-completes") {
-        send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
       } else if (SUBAGENT_BEHAVIORS.includes(BEHAVIOR)) {
         const subThreadId = "thr_" + state.nextThreadId++;
         const subTurnId = "turn_" + state.nextTurnId++;
