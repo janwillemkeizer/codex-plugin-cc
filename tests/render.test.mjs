@@ -3,26 +3,127 @@ import assert from "node:assert/strict";
 
 import { renderReviewResult } from "../plugins/codex/scripts/lib/render.mjs";
 
-test("renderReviewResult degrades gracefully when JSON is missing required review fields", () => {
-  const output = renderReviewResult(
+const META = { reviewLabel: "Adversarial Review", targetLabel: "working tree diff" };
+const COMPLETE = { verdict: "approve", summary: "Looks fine.", findings: [], next_steps: [] };
+
+function render(parsed, meta = META) {
+  return renderReviewResult({ parsed, rawOutput: JSON.stringify(parsed), parseError: null }, meta);
+}
+
+test("a review is rendered with the worst finding first, each with its place and advice", () => {
+  const finding = { body: "It breaks.", file: "a.js", recommendation: "" };
+
+  const output = render(
     {
-      parsed: {
-        verdict: "approve",
-        summary: "Looks fine."
-      },
-      rawOutput: JSON.stringify({
-        verdict: "approve",
-        summary: "Looks fine."
-      }),
-      parseError: null
+      verdict: " needs-attention ",
+      summary: " Three concerns. ",
+      findings: [
+        { ...finding, severity: "low", title: "Minor", line_start: 7, line_end: 7 },
+        { ...finding, severity: "medium", title: "Middling", line_start: 1, line_end: 2 },
+        { ...finding, severity: "critical", title: "Worst", line_start: 3, line_end: 9, recommendation: "Do not ship." },
+        { ...finding, severity: "high", title: "Bad", line_start: 5, line_end: 4 }
+      ],
+      next_steps: ["Add a test.", "  ", " Try again. "]
     },
-    {
-      reviewLabel: "Adversarial Review",
-      targetLabel: "working tree diff"
-    }
+    { ...META, reasoningSummary: ["Read the diff."] }
   );
 
-  assert.match(output, /Codex returned JSON with an unexpected review shape\./);
-  assert.match(output, /Missing array `findings`\./);
-  assert.match(output, /Raw final message:/);
+  assert.equal(
+    output,
+    `# Codex Adversarial Review
+
+Target: working tree diff
+Verdict: needs-attention
+
+Three concerns.
+
+Findings:
+- [critical] Worst (a.js:3-9)
+  It breaks.
+  Recommendation: Do not ship.
+- [high] Bad (a.js:5)
+  It breaks.
+- [medium] Middling (a.js:1-2)
+  It breaks.
+- [low] Minor (a.js:7)
+  It breaks.
+
+Next steps:
+- Add a test.
+- Try again.
+
+Reasoning:
+- Read the diff.
+`
+  );
+});
+
+test("a review without findings says so, and leaves out the empty parts", () => {
+  assert.equal(
+    render(COMPLETE),
+    "# Codex Adversarial Review\n\nTarget: working tree diff\nVerdict: approve\n\nLooks fine.\n\nNo material findings.\n"
+  );
+});
+
+for (const [name, finding] of [
+  ["empty", {}],
+  ["null", null],
+  ["a text", "broken"],
+  ["a list", ["broken"]],
+  ["one with fields of another type", { severity: 1, title: " ", body: null, file: [], line_start: 0, line_end: "4", recommendation: 5 }],
+  ["one with a line that is no whole number", { line_start: 1.5, line_end: 3 }]
+]) {
+  test(`a finding that is ${name} is shown with what is missing filled in`, () => {
+    const output = render({ ...COMPLETE, findings: [finding] });
+
+    assert.match(output, /\nFindings:\n- \[low\] Finding 1 \(unknown\)\n {2}No details provided\.\n$/);
+  });
+}
+
+for (const [parsed, problem] of [
+  [["approve"], "Expected a top-level JSON object."],
+  ["approve", "Expected a top-level JSON object."],
+  [{ ...COMPLETE, verdict: 1 }, "Missing string `verdict`."],
+  [{ ...COMPLETE, verdict: " " }, "Missing string `verdict`."],
+  [{ ...COMPLETE, summary: null }, "Missing string `summary`."],
+  [{ ...COMPLETE, summary: " " }, "Missing string `summary`."],
+  [{ ...COMPLETE, findings: {} }, "Missing array `findings`."],
+  [{ ...COMPLETE, next_steps: undefined }, "Missing array `next_steps`."]
+]) {
+  test(`an answer of another shape is shown as it came: ${JSON.stringify(parsed)}`, () => {
+    assert.equal(
+      render(parsed),
+      `# Codex Adversarial Review
+
+Target: working tree diff
+Codex returned JSON with an unexpected review shape.
+
+- Validation error: ${problem}
+
+Raw final message:
+
+\`\`\`text
+${JSON.stringify(parsed)}
+\`\`\`
+`
+    );
+  });
+}
+
+test("an answer that is no JSON is shown with the reason, and without a text part when there is none", () => {
+  const unreadable = { parsed: null, rawOutput: "", parseError: "The model was not found." };
+
+  assert.equal(
+    renderReviewResult(unreadable, { ...META, reasoningSummary: ["Tried once."] }),
+    `# Codex Adversarial Review
+
+Codex did not return valid structured JSON.
+
+- Parse error: The model was not found.
+
+Reasoning:
+- Tried once.
+`
+  );
+  assert.match(renderReviewResult({ ...unreadable, rawOutput: "Sorry." }, META), /\n\nRaw final message:\n\n```text\nSorry\.\n```\n$/);
 });
