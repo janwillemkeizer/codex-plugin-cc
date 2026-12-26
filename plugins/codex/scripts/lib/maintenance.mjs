@@ -16,7 +16,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function parseVersion(text) {
   const match = /(\d+)\.(\d+)\.(\d+)/.exec(String(text ?? ""));
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  return match ? match.slice(1).map(Number) : null;
 }
 
 export function isNewer(candidate, installed) {
@@ -25,12 +25,8 @@ export function isNewer(candidate, installed) {
   if (!left || !right) {
     return false;
   }
-  for (let index = 0; index < 3; index += 1) {
-    if (left[index] !== right[index]) {
-      return left[index] > right[index];
-    }
-  }
-  return false;
+  const index = left.findIndex((part, position) => part !== right[position]);
+  return index !== -1 && left[index] > right[index];
 }
 
 export function loadConfig(env) {
@@ -75,7 +71,7 @@ async function fetchJsonWithTimeout(url, signal) {
 
 async function lookUp(fetchJson, url, read, signal) {
   try {
-    return read(await fetchJson(url, signal)) ?? null;
+    return read(await fetchJson(url, signal));
   } catch {
     return null;
   }
