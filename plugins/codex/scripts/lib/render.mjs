@@ -51,6 +51,7 @@ function normalizeReviewFinding(finding, index) {
     file: textOr(source.file, "unknown"),
     line_start: lineStart,
     line_end: lineEnd,
+    confidence: typeof source.confidence === "number" ? source.confidence : null,
     recommendation: textOr(source.recommendation, "")
   };
 }
@@ -124,7 +125,8 @@ export function renderReviewResult(parsedResult, meta) {
     lines.push("Findings:");
     for (const finding of findings) {
       const lineSuffix = formatLineRange(finding);
-      lines.push(`- [${finding.severity}] ${finding.title} (${finding.file}${lineSuffix})`);
+      const confidence = finding.confidence === null ? "" : `, confidence ${finding.confidence}`;
+      lines.push(`- [${finding.severity}${confidence}] ${finding.title} (${finding.file}${lineSuffix})`);
       lines.push(`  ${finding.body}`);
       if (finding.recommendation) {
         lines.push(`  Recommendation: ${finding.recommendation}`);

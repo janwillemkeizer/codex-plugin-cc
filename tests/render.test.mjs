@@ -18,9 +18,9 @@ test("a review is rendered with the worst finding first, each with its place and
       verdict: " needs-attention ",
       summary: " Three concerns. ",
       findings: [
-        { ...finding, severity: "low", title: "Minor", line_start: 7, line_end: 7 },
-        { ...finding, severity: "medium", title: "Middling", line_start: 1, line_end: 2 },
-        { ...finding, severity: "critical", title: "Worst", line_start: 3, line_end: 9, recommendation: "Do not ship." },
+        { ...finding, severity: "low", title: "Minor", confidence: 0, line_start: 7, line_end: 7 },
+        { ...finding, severity: "medium", title: "Middling", confidence: 1, line_start: 1, line_end: 2 },
+        { ...finding, severity: "critical", title: "Worst", confidence: 0.85, line_start: 3, line_end: 9, recommendation: "Do not ship." },
         { ...finding, severity: "high", title: "Bad", line_start: 5, line_end: 4 }
       ],
       next_steps: ["Add a test.", "  ", " Try again. "]
@@ -38,14 +38,14 @@ Verdict: needs-attention
 Three concerns.
 
 Findings:
-- [critical] Worst (a.js:3-9)
+- [critical, confidence 0.85] Worst (a.js:3-9)
   It breaks.
   Recommendation: Do not ship.
 - [high] Bad (a.js:5)
   It breaks.
-- [medium] Middling (a.js:1-2)
+- [medium, confidence 1] Middling (a.js:1-2)
   It breaks.
-- [low] Minor (a.js:7)
+- [low, confidence 0] Minor (a.js:7)
   It breaks.
 
 Next steps:
@@ -70,7 +70,7 @@ for (const [name, finding] of [
   ["null", null],
   ["a text", "broken"],
   ["a list", ["broken"]],
-  ["one with fields of another type", { severity: 1, title: " ", body: null, file: [], line_start: 0, line_end: "4", recommendation: 5 }],
+  ["one with fields of another type", { severity: 1, title: " ", body: null, file: [], line_start: 0, line_end: "4", confidence: "0.9", recommendation: 5 }],
   ["one with a line that is no whole number", { line_start: 1.5, line_end: 3 }]
 ]) {
   test(`a finding that is ${name} is shown with what is missing filled in`, () => {

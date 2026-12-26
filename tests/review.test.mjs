@@ -33,7 +33,7 @@ test("adversarial review renders the structured findings", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /# Codex Adversarial Review/);
   assert.match(result.stdout, /Verdict: needs-attention/);
-  assert.match(result.stdout, /\[high\] Missing empty-state guard \(src\/app\.js:4-6\)/);
+  assert.match(result.stdout, /\[high, confidence 0\.87\] Missing empty-state guard \(src\/app\.js:4-6\)/);
   assert.match(result.stdout, /Recommendation: Handle empty collections before indexing\./);
   assert.match(result.stdout, /Add an empty-state test\./);
 });
