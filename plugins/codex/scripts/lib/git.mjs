@@ -122,21 +122,15 @@ function formatSection(title, body) {
 
 function formatUntrackedFile(cwd, relativePath) {
   const absolutePath = path.join(cwd, relativePath);
-  let stat;
-  try {
-    stat = fs.statSync(absolutePath);
-  } catch {
-    return `### ${relativePath}\n(skipped: broken symlink or unreadable file)`;
-  }
-  if (stat.isDirectory()) {
-    return `### ${relativePath}\n(skipped: directory)`;
-  }
-  if (stat.size > MAX_UNTRACKED_BYTES) {
-    return `### ${relativePath}\n(skipped: ${stat.size} bytes exceeds ${MAX_UNTRACKED_BYTES} byte limit)`;
-  }
-
   let buffer;
   try {
+    const stat = fs.statSync(absolutePath);
+    if (stat.isDirectory()) {
+      return `### ${relativePath}\n(skipped: directory)`;
+    }
+    if (stat.size > MAX_UNTRACKED_BYTES) {
+      return `### ${relativePath}\n(skipped: ${stat.size} bytes exceeds ${MAX_UNTRACKED_BYTES} byte limit)`;
+    }
     buffer = fs.readFileSync(absolutePath);
   } catch {
     return `### ${relativePath}\n(skipped: broken symlink or unreadable file)`;
@@ -151,10 +145,11 @@ function formatUntrackedFile(cwd, relativePath) {
 function collectWorkingTreeContext(cwd, state, changedFiles, diffs) {
   const status = gitChecked(cwd, ["status", "--short", "--untracked-files=all"]).stdout.trim();
 
+  const untrackedBody = state.untracked.map((file) => formatUntrackedFile(cwd, file)).join("\n\n");
+
   let parts;
   if (diffs) {
     const [stagedDiff, unstagedDiff] = diffs;
-    const untrackedBody = state.untracked.map((file) => formatUntrackedFile(cwd, file)).join("\n\n");
     parts = [
       formatSection("Git Status", status),
       formatSection("Staged Diff", stagedDiff),
@@ -164,7 +159,6 @@ function collectWorkingTreeContext(cwd, state, changedFiles, diffs) {
   } else {
     const stagedStat = gitChecked(cwd, ["diff", "--shortstat", "--cached"]).stdout.trim();
     const unstagedStat = gitChecked(cwd, ["diff", "--shortstat"]).stdout.trim();
-    const untrackedBody = state.untracked.map((file) => formatUntrackedFile(cwd, file)).join("\n\n");
     parts = [
       formatSection("Git Status", status),
       formatSection("Staged Diff Stat", stagedStat),
