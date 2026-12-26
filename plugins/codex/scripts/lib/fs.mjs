@@ -5,11 +5,5 @@ export function readJsonFile(filePath) {
 }
 
 export function isProbablyText(buffer) {
-  const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
-  for (const value of sample) {
-    if (value === 0) {
-      return false;
-    }
-  }
-  return true;
+  return !buffer.subarray(0, 4096).includes(0);
 }
