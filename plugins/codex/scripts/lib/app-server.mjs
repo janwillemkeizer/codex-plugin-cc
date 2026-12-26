@@ -5,13 +5,13 @@
  * @typedef {import("./app-server-protocol").ClientInfo} ClientInfo
  * @typedef {import("./app-server-protocol").InitializeCapabilities} InitializeCapabilities
  */
-import fs from "node:fs";
 import process from "node:process";
 import { spawn } from "node:child_process";
 import readline from "node:readline";
 
-const PLUGIN_MANIFEST_URL = new URL("../../.claude-plugin/plugin.json", import.meta.url);
-const PLUGIN_MANIFEST = JSON.parse(fs.readFileSync(PLUGIN_MANIFEST_URL, "utf8"));
+import { readJsonFile } from "./fs.mjs";
+
+const PLUGIN_MANIFEST = readJsonFile(new URL("../../.claude-plugin/plugin.json", import.meta.url));
 
 /** @type {ClientInfo} */
 const CLIENT_INFO = {
