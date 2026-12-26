@@ -377,10 +377,11 @@ test("an app-server that does not stop when asked to is ended, and the review is
   assert.deepEqual(processesMentioning(binDir), [], "no Codex process is left");
 });
 
-test("a review that is terminated stops its Codex app-server", async () => {
+test("a review that is terminated stops its Codex app-server", async (t) => {
   const { repo, binDir, env } = makeRepoWithChange("never-completes");
 
   const companion = spawn("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  t.after(() => companion.kill());
   const started = await waitFor(() => processesMentioning(binDir).some((line) => line.includes("app-server")));
   assert.ok(started, "the app-server has started");
 
