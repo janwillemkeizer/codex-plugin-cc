@@ -11,6 +11,8 @@ export function installFakeCodex(binDir, behavior = "review-ok") {
   fs.writeFileSync(path.join(binDir, "fake-codex-config.json"), JSON.stringify({ behavior }));
 }
 
+export const REVIEWED_SHA = `aaaaaaa${"1".repeat(33)}`;
+
 // A config with its sources at `base` and update commands that do not exist: a test that runs one by
 // mistake changes nothing on this machine.
 export function maintenanceConfig(base) {
@@ -19,7 +21,7 @@ export function maintenanceConfig(base) {
     updateWithinSeconds: 300,
     codexCli: { latestUrl: `${base}/codex`, update: "update-codex-cli" },
     plugin: { manifestUrl: `${base}/plugin`, update: "update-plugin" },
-    upstream: { repo: "openai/codex-plugin-cc", commitUrl: `${base}/upstream`, reviewedSha: "a".repeat(40) }
+    upstream: { repo: "openai/codex-plugin-cc", commitUrl: `${base}/upstream`, reviewedSha: REVIEWED_SHA }
   };
 }
 

@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
-import { buildEnv, installFakeCodex, maintenanceConfig } from "./fake-codex-fixture.mjs";
+import { buildEnv, installFakeCodex, maintenanceConfig, REVIEWED_SHA } from "./fake-codex-fixture.mjs";
 import { makeGitRepo, makeTempDir, runAsync, waitFor } from "./helpers.mjs";
 import {
   carryOutMaintenance,
@@ -22,34 +22,25 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = path.join(ROOT, "plugins", "codex", "scripts", "codex-companion.mjs");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-12-26T12:00:00Z");
-const REVIEWED_SHA = `aaaaaaa${"1".repeat(33)}`;
 const NEWER_SHA = `bbbbbbb${"2".repeat(33)}`;
 
-const CONFIG = {
-  intervalDays: 7,
-  updateWithinSeconds: 300,
-  codexCli: { latestUrl: "https://registry.test/codex", update: "update-codex-cli" },
-  plugin: { manifestUrl: "https://fork.test/plugin.json", update: "update-plugin" },
-  upstream: {
-    repo: "openai/codex-plugin-cc",
-    commitUrl: "https://upstream.test/commit",
-    reviewedSha: REVIEWED_SHA
-  }
-};
+const CONFIG = maintenanceConfig("https://sources.test");
 
+// What the sources answer, by their path.
 const UP_TO_DATE = {
-  "https://registry.test/codex": { version: "0.177.4" },
-  "https://fork.test/plugin.json": { version: "2.0.0" },
-  "https://upstream.test/commit": { sha: REVIEWED_SHA }
+  "/codex": { version: "0.177.4" },
+  "/plugin": { version: "2.0.0" },
+  "/upstream": { sha: REVIEWED_SHA }
 };
 
-const NEWER_CLI = { ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } };
+const NEWER_CLI = { ...UP_TO_DATE, "/codex": { version: "0.180.0" } };
+const CLI_NOTICE = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli";
 
 // A source without an answer fails.
 function fakeFetch(answers, calls = []) {
   return async (url) => {
     calls.push(url);
-    const answer = answers[url];
+    const answer = answers[new URL(url).pathname];
     if (answer === undefined) {
       throw new Error(`no answer for ${url}`);
     }
@@ -126,14 +117,12 @@ test("a newer Codex CLI gives a notice with both versions and the update command
     fetchJson: fakeFetch(NEWER_CLI)
   });
 
-  assert.deepEqual(notices, [
-    "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli"
-  ]);
+  assert.deepEqual(notices, [CLI_NOTICE]);
 });
 
 test("a newer plugin on the fork gives a notice with both versions and the update command", async () => {
   const notices = await check({
-    fetchJson: fakeFetch({ ...UP_TO_DATE, "https://fork.test/plugin.json": { version: "2.1.0" } })
+    fetchJson: fakeFetch({ ...UP_TO_DATE, "/plugin": { version: "2.1.0" } })
   });
 
   assert.deepEqual(notices, [
@@ -145,7 +134,7 @@ test("an upstream commit past the reviewed one gives a notice that names both", 
   const notices = await check({
     fetchJson: fakeFetch({
       ...UP_TO_DATE,
-      "https://upstream.test/commit": { sha: NEWER_SHA }
+      "/upstream": { sha: NEWER_SHA }
     })
   });
 
@@ -192,8 +181,8 @@ test("a source that fails is read again at the next review, and the others keep 
   const calls = [];
   const answers = {
     ...UP_TO_DATE,
-    "https://registry.test/codex": undefined,
-    "https://fork.test/plugin.json": { version: "2.1.0" }
+    "/codex": undefined,
+    "/plugin": { version: "2.1.0" }
   };
 
   const first = await check({ statePath, fetchJson: fakeFetch(answers, calls), now: NOW });
@@ -201,7 +190,7 @@ test("a source that fails is read again at the next review, and the others keep 
 
   const second = await check({
     statePath,
-    fetchJson: fakeFetch({ ...answers, "https://registry.test/codex": { version: "0.180.0" } }, calls),
+    fetchJson: fakeFetch({ ...answers, "/codex": { version: "0.180.0" } }, calls),
     now: later(60 * 1000)
   });
   assert.equal(second.length, 2);
@@ -215,7 +204,7 @@ test("a source that fails at a later check keeps the answer it gave before", asy
 
   const nextWeek = await check({
     statePath,
-    fetchJson: fakeFetch({ ...NEWER_CLI, "https://registry.test/codex": undefined }),
+    fetchJson: fakeFetch({ ...NEWER_CLI, "/codex": undefined }),
     now: later(8 * DAY_MS)
   });
 
@@ -226,9 +215,9 @@ test("a source that fails at a later check keeps the answer it gave before", asy
 test("an answer without the expected field counts as a failed source", async () => {
   const notices = await check({
     fetchJson: fakeFetch({
-      "https://registry.test/codex": { name: "@openai/codex" },
-      "https://fork.test/plugin.json": { version: 3 },
-      "https://upstream.test/commit": { sha: "not-a-sha" }
+      "/codex": { name: "@openai/codex" },
+      "/plugin": { version: 3 },
+      "/upstream": { sha: "not-a-sha" }
     })
   });
 
@@ -295,8 +284,6 @@ async function serve(t, handler) {
   return { base: `http://127.0.0.1:${server.address().port}`, hits };
 }
 
-const ONLY_CLI_BEHIND = { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } };
-
 function answerWith(answers) {
   return (request, response) => response.end(JSON.stringify(answers[request.url]));
 }
@@ -330,19 +317,18 @@ function makeReviewSetup(base, { behavior, mode = "notify", codexUpdate, pluginU
 }
 
 test("a review shows the maintenance notices after its result, and --json carries them in the payload", async (t) => {
-  const { base, hits } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  const { base, hits } = await serve(t, answerWith(NEWER_CLI));
   const { repo, env } = makeReviewSetup(base);
-  const notice = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli";
 
   const plain = await runAsync("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
   assert.equal(plain.status, 0, plain.stderr);
   assert.match(plain.stdout, /Verdict: needs-attention/);
-  assert.ok(plain.stdout.trimEnd().endsWith(`Plugin maintenance:\n- ${notice}`), plain.stdout);
+  assert.ok(plain.stdout.trimEnd().endsWith(`Plugin maintenance:\n- ${CLI_NOTICE}`), plain.stdout);
 
   const json = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
   assert.equal(json.status, 0, json.stderr);
-  assert.deepEqual(JSON.parse(json.stdout).maintenance, [notice]);
-  assert.equal(json.stderr, `[codex-plugin] ${notice}\n`);
+  assert.deepEqual(JSON.parse(json.stdout).maintenance, [CLI_NOTICE]);
+  assert.equal(json.stderr, `[codex-plugin] ${CLI_NOTICE}\n`);
 
   assert.deepEqual(hits.sort(), ["/codex", "/plugin", "/upstream"], "the second review reads no source");
 });
@@ -376,22 +362,19 @@ test("a review without usage left does not wait for maintenance sources that are
 
 test("a review that succeeds waits for maintenance sources that answer after it", async (t) => {
   const { base } = await serve(t, (request, response) => {
-    setTimeout(() => answerWith(ONLY_CLI_BEHIND)(request, response), 1500);
+    setTimeout(() => answerWith(NEWER_CLI)(request, response), 1500);
   });
   const { repo, env } = makeReviewSetup(base);
 
   const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
 
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).maintenance, [
-    "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli"
-  ]);
+  assert.deepEqual(JSON.parse(result.stdout).maintenance, [CLI_NOTICE]);
 });
 
 const BEHIND = { codexCli: "0.180.0", plugin: "2.5.0", upstreamSha: NEWER_SHA };
 const CLI_BUSY = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Another review is running the updates.";
 const PLUGIN_BUSY = "This plugin is 2.0.0 and 2.5.0 is published. Another review is running the updates.";
-const CLI_NOTICE = "Codex CLI 0.177.4 is installed and 0.180.0 is available. Update: update-codex-cli";
 const PLUGIN_NOTICE = "This plugin is 2.0.0 and 2.5.0 is published. Update: update-plugin";
 const UPSTREAM_NOTICE =
   "openai/codex-plugin-cc moved from aaaaaaa (the commit this fork last reviewed) to bbbbbbb. Carry out \"When upstream moves\" from this fork's README.";
@@ -585,10 +568,7 @@ function updatesRun(stateDir) {
 }
 
 test("a review carries out the updates itself, once, and reports what it did", async (t) => {
-  const { base } = await serve(
-    t,
-    answerWith({ "/codex": { version: "0.180.0" }, "/plugin": { version: "99.0.0" }, "/upstream": { sha: "a".repeat(40) } })
-  );
+  const { base } = await serve(t, answerWith({ ...NEWER_CLI, "/plugin": { version: "99.0.0" } }));
   const { repo, env, stateDir } = makeReviewSetup(base, {
     mode: "on",
     codexUpdate: WRITE_CLI_UPDATE,
@@ -620,7 +600,7 @@ test("a Codex CLI that another review updated in the meantime is not updated aga
 });
 
 test("a Codex CLI that an update broke is not reported as updated to the Node version in its crash", async (t) => {
-  const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  const { base } = await serve(t, answerWith(NEWER_CLI));
   let update;
   const { repo, env } = makeReviewSetup(base, {
     mode: "on",
@@ -636,11 +616,11 @@ test("a Codex CLI that an update broke is not reported as updated to the Node ve
 });
 
 test("a review without usage left runs no update", async (t) => {
-  const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  const { base } = await serve(t, answerWith(NEWER_CLI));
   const { repo, env, stateDir } = makeReviewSetup(base, { behavior: "usage-exhausted", mode: "on", codexUpdate: WRITE_CLI_UPDATE });
   fs.writeFileSync(
     env.CODEX_PLUGIN_MAINTENANCE_STATE,
-    JSON.stringify({ checkedAt: new Date().toISOString(), remote: { codexCli: "0.180.0", plugin: "0.0.1", upstreamSha: "a".repeat(40) } })
+    JSON.stringify({ checkedAt: new Date().toISOString(), remote: { codexCli: "0.180.0", plugin: "0.0.1", upstreamSha: REVIEWED_SHA } })
   );
 
   const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
@@ -654,10 +634,7 @@ test("a review without usage left runs no update", async (t) => {
 });
 
 test("a plugin version that Claude Code has installed next to this one is not installed again", async (t) => {
-  const { base } = await serve(
-    t,
-    answerWith({ "/codex": { version: "0.177.4" }, "/plugin": { version: "99.0.0" }, "/upstream": { sha: "a".repeat(40) } })
-  );
+  const { base } = await serve(t, answerWith({ ...UP_TO_DATE, "/plugin": { version: "99.0.0" } }));
   const { repo, env, stateDir } = makeReviewSetup(base, { mode: "on", pluginUpdate: WRITE_PLUGIN_UPDATE });
   const cache = path.join(makeTempDir(), "cache", "openai-codex", "codex");
   const installed = path.join(cache, PLUGIN_VERSION);
@@ -758,7 +735,7 @@ test("a lookup that misses a source keeps a failed update from running again", a
 
   await check({
     statePath,
-    fetchJson: fakeFetch({ ...NEWER_CLI, "https://registry.test/codex": undefined }),
+    fetchJson: fakeFetch({ ...NEWER_CLI, "/codex": undefined }),
     now: later(8 * DAY_MS)
   });
   const afterLookup = carryOut({ codexCli: "0.180.0" }, { statePath });
@@ -791,7 +768,7 @@ test("a review that runs no update still says which update failed earlier", () =
 });
 
 test("a review that took longer than the window runs no update and names the command", async (t) => {
-  const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  const { base } = await serve(t, answerWith(NEWER_CLI));
   const { repo, env, stateDir } = makeReviewSetup(base, {
     behavior: "slow-review",
     mode: "on",
@@ -810,7 +787,7 @@ test("a review that took longer than the window runs no update and names the com
 });
 
 test("a failing update leaves the review as it is and is run once over two reviews", async (t) => {
-  const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
+  const { base } = await serve(t, answerWith(NEWER_CLI));
   const { repo, env, stateDir } = makeReviewSetup(base, {
     mode: "on",
     codexUpdate: (binDir, dir) => `echo tried >> "${path.join(dir, "updates.log")}"; exit 7`
