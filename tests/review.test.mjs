@@ -284,6 +284,33 @@ test("a usage limit during the turn ends the review without waiting for the turn
   assert.equal(payload.result, null);
 });
 
+test("a usage limit after Codex wrote a note still gives the usage-limit message, not a parse error", () => {
+  const { repo, env } = makeRepoWithChange("usage-limit-after-commentary");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+
+  assert.equal(result.status, 1, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.usageLimitReached, true);
+  assert.equal(payload.parseError, "You've hit your usage limit. Try again at 1:36 AM.");
+  assert.equal(payload.result, null);
+  assert.equal(payload.rawOutput, "Reading the diff first.");
+});
+
+test("a review starts when Codex never answers the usage question", () => {
+  const { repo, env } = makeRepoWithChange("usage-read-hangs");
+
+  const started = Date.now();
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 15000 });
+  const elapsed = Date.now() - started;
+
+  assert.equal(result.status, 0, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.result.verdict, "needs-attention");
+  assert.equal(payload.usageLimitReached, false);
+  assert.ok(elapsed >= 3000 && elapsed < 6000, `waited ${elapsed} ms for the usage answer; the wait is 3000 ms`);
+});
+
 test("a spend limit during the turn counts as a usage limit and says so", () => {
   const { repo, env } = makeRepoWithChange("spend-limit-mid-turn");
 

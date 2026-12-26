@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -24,6 +25,7 @@ const NEWER_SHA = `bbbbbbb${"2".repeat(33)}`;
 
 const CONFIG = {
   intervalDays: 7,
+  updateWithinSeconds: 300,
   codexCli: { latestUrl: "https://registry.test/codex", update: "update-codex-cli" },
   plugin: { manifestUrl: "https://fork.test/plugin.json", update: "update-plugin" },
   upstream: {
@@ -313,6 +315,7 @@ function makeReviewSetup(base, behavior = "review-ok", options = {}) {
     configPath,
     JSON.stringify({
       intervalDays: 7,
+      updateWithinSeconds: options.updateWithinSeconds ?? 300,
       codexCli: { latestUrl: `${base}/codex`, update: options.codexUpdate?.(binDir, stateDir) ?? "update-codex-cli" },
       plugin: { manifestUrl: `${base}/plugin`, update: options.pluginUpdate?.(binDir, stateDir) ?? "update-plugin" },
       upstream: { repo: "openai/codex-plugin-cc", commitUrl: `${base}/upstream`, reviewedSha: "a".repeat(40) }
@@ -424,6 +427,7 @@ function carryOut(remote, overrides = {}) {
     maintenance.findWork({ config: CONFIG, remote, codexVersionText: "codex-cli 0.177.4", pluginVersion: "2.0.0" }),
     {
       env: {},
+      config: CONFIG,
       statePath,
       run: (command) => {
         commands.push(command);
@@ -680,4 +684,203 @@ test("a plugin version that Claude Code has installed next to this one is not in
       assert.deepEqual(updatesRun(stateDir), []);
     }
   );
+});
+
+test("a Codex CLI whose version cannot be read after the update is reported, and the other updates go on", () => {
+  const { notices } = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { readCodexVersion: () => "not found" });
+
+  assert.deepEqual(notices, [
+    "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update ran and the installed version cannot be read: update-codex-cli",
+    "This plugin was updated from 2.0.0 to 2.5.0. An open Claude Code session loads it after a restart."
+  ]);
+});
+
+const CLI_FAILED_EARLIER =
+  "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update failed at an earlier review and is tried again after the next lookup: update-codex-cli";
+const PLUGIN_FAILED_EARLIER =
+  "This plugin is 2.0.0 and 2.5.0 is published. The update failed at an earlier review and is tried again after the next lookup: update-plugin";
+
+test("an update that failed is not run again at the next review", () => {
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const failing = { statePath, run: () => ({ status: 1, signal: null }) };
+  const first = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, failing);
+
+  const second = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { statePath });
+
+  assert.equal(first.notices[0], "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update failed (exit 1): update-codex-cli");
+  assert.deepEqual(second.commands, []);
+  assert.deepEqual(second.notices, [CLI_FAILED_EARLIER, PLUGIN_FAILED_EARLIER]);
+});
+
+test("an update that left the old version installed is not run again at the next review", () => {
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  carryOut({ codexCli: "0.180.0" }, { statePath, readCodexVersion: () => "codex-cli 0.177.4" });
+
+  const second = carryOut({ codexCli: "0.180.0" }, { statePath });
+
+  assert.deepEqual(second.commands, []);
+  assert.deepEqual(second.notices, [CLI_FAILED_EARLIER]);
+});
+
+test("a failed update of one item does not hold back the other, and a newer version is tried at once", () => {
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  carryOut({ codexCli: "0.180.0" }, { statePath, run: () => ({ status: 1, signal: null }) });
+
+  const otherItem = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { statePath });
+  const newerVersion = carryOut({ codexCli: "0.181.0" }, { statePath, readCodexVersion: () => "codex-cli 0.181.0" });
+
+  assert.deepEqual(otherItem.commands, ["update-plugin"]);
+  assert.deepEqual(newerVersion.commands, ["update-codex-cli"]);
+  assert.deepEqual(newerVersion.notices, ["Codex CLI updated from 0.177.4 to 0.181.0."]);
+});
+
+test("an update that succeeded leaves no failure behind, and the stored lookup stays as it was", () => {
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const stored = { checkedAt: "2026-12-26T12:00:00.000Z", remote: { codexCli: "0.180.0", plugin: "2.0.0", upstreamSha: REVIEWED_SHA } };
+  fs.writeFileSync(statePath, JSON.stringify(stored));
+
+  carryOut({ codexCli: "0.180.0" }, { statePath });
+
+  assert.deepEqual(JSON.parse(fs.readFileSync(statePath, "utf8")), stored);
+});
+
+test("the next lookup forgets a failed update, so it is tried again", async () => {
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const start = new Date("2026-12-26T12:00:00Z");
+  const answers = { ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } };
+  await check({ statePath, fetchJson: fakeFetch(answers), now: start });
+  carryOut({ codexCli: "0.180.0" }, { statePath, run: () => ({ status: 1, signal: null }) });
+  const beforeLookup = carryOut({ codexCli: "0.180.0" }, { statePath });
+
+  await check({ statePath, fetchJson: fakeFetch(answers), now: new Date(start.getTime() + 8 * DAY_MS) });
+  const afterLookup = carryOut({ codexCli: "0.180.0" }, { statePath });
+
+  assert.deepEqual(beforeLookup.commands, []);
+  assert.deepEqual(afterLookup.commands, ["update-codex-cli"]);
+});
+
+test("a lookup that misses a source keeps a failed update from running again", async () => {
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const start = new Date("2026-12-26T12:00:00Z");
+  const answers = { ...UP_TO_DATE, "https://registry.test/codex": { version: "0.180.0" } };
+  await check({ statePath, fetchJson: fakeFetch(answers), now: start });
+  carryOut({ codexCli: "0.180.0" }, { statePath, run: () => ({ status: 1, signal: null }) });
+  const { "https://registry.test/codex": missing, ...withoutNpm } = answers;
+
+  await check({ statePath, fetchJson: fakeFetch(withoutNpm), now: new Date(start.getTime() + 8 * DAY_MS) });
+  const afterLookup = carryOut({ codexCli: "0.180.0" }, { statePath });
+
+  assert.deepEqual(missing, { version: "0.180.0" });
+  assert.deepEqual(afterLookup.commands, []);
+});
+
+test("updates start only within the window after the review started", () => {
+  const now = new Date("2026-12-26T12:10:00Z");
+  const late = carryOut(BEHIND, { now, reviewStartedAt: new Date(now.getTime() - 301 * 1000) });
+  const inTime = carryOut(BEHIND, { now, reviewStartedAt: new Date(now.getTime() - 299 * 1000) });
+
+  assert.deepEqual(late.commands, []);
+  assert.deepEqual(late.notices, [CLI_NOTICE, PLUGIN_NOTICE, UPSTREAM_NOTICE]);
+  assert.equal(fs.existsSync(late.lockPath), false);
+  assert.deepEqual(inTime.commands, ["update-codex-cli", "update-plugin"]);
+});
+
+test("a review that runs no update still says which update failed earlier", () => {
+  const statePath = path.join(makeTempDir(), "maintenance.json");
+  const now = new Date("2026-12-26T12:10:00Z");
+  carryOut({ codexCli: "0.180.0" }, { statePath, run: () => ({ status: 1, signal: null }) });
+
+  const late = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { statePath, now, reviewStartedAt: new Date(now.getTime() - 301 * 1000) });
+  fs.mkdirSync(`${statePath}.lock`);
+  const besideAnotherReview = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { statePath });
+
+  assert.deepEqual(late.commands, []);
+  assert.deepEqual(late.notices, [CLI_FAILED_EARLIER, PLUGIN_NOTICE]);
+  assert.deepEqual(besideAnotherReview.commands, []);
+  assert.deepEqual(besideAnotherReview.notices, [CLI_FAILED_EARLIER, PLUGIN_NOTICE]);
+});
+
+test("a review that took longer than the window runs no update and names the command", async () => {
+  await withSources(
+    { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } },
+    async (base) => {
+      const { repo, env, stateDir } = makeReviewSetup(base, "slow-review", {
+        mode: "on",
+        updateWithinSeconds: 1,
+        codexUpdate: WRITE_CLI_UPDATE
+      });
+
+      const result = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+      assert.equal(result.status, 0, result.stderr);
+      const payload = JSON.parse(result.stdout);
+      assert.equal(payload.result.verdict, "needs-attention");
+      assert.equal(payload.maintenance.length, 1);
+      assert.match(payload.maintenance[0], /^Codex CLI 0\.177\.4 is installed and 0\.180\.0 is available\. Update: /);
+      assert.deepEqual(updatesRun(stateDir), []);
+    }
+  );
+});
+
+test("a failing update is run once over two reviews", async () => {
+  await withSources(
+    { "/codex": { version: "0.180.0" }, "/plugin": { version: "0.0.1" }, "/upstream": { sha: "a".repeat(40) } },
+    async (base) => {
+      const { repo, env, stateDir } = makeReviewSetup(base, "review-ok", {
+        mode: "on",
+        codexUpdate: (binDir, dir) => `echo tried >> "${path.join(dir, "updates.log")}"; exit 7`
+      });
+
+      const first = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+      const second = await runAsync("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+      assert.equal(first.status, 0, first.stderr);
+      assert.equal(second.status, 0, second.stderr);
+      assert.match(JSON.parse(first.stdout).maintenance[0], /The update failed \(exit 7\): /);
+      assert.match(JSON.parse(second.stdout).maintenance[0], /The update failed at an earlier review and is tried again after the next lookup: /);
+      assert.deepEqual(updatesRun(stateDir), ["tried"]);
+    }
+  );
+});
+
+test("the plugin needs a Node.js that has AbortSignal.any", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+
+  assert.equal(manifest.engines.node, ">=20.3.0");
+  assert.match(fs.readFileSync(path.join(ROOT, "README.md"), "utf8"), /needs Node\.js 20\.3 or later/);
+});
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("an update that runs out of time is stopped together with the programs it started", () => {
+  const pidFile = path.join(makeTempDir(), "started.pid");
+
+  const result = maintenance.runShell(`sleep 30 & echo $! > "${pidFile}"; wait`, 500);
+
+  const started = Number(fs.readFileSync(pidFile, "utf8"));
+  try {
+    assert.equal(result.signal, "SIGTERM");
+    // The kill is sent before runShell returns; the system needs a moment to end the program.
+    const deadline = Date.now() + 2000;
+    while (alive(started) && Date.now() < deadline) {
+      spawnSync("sleep", ["0.05"]);
+    }
+    assert.equal(alive(started), false, "the program the update started is still running");
+  } finally {
+    if (alive(started)) {
+      process.kill(started, "SIGKILL");
+    }
+  }
+});
+
+test("an update that ends in time keeps its exit status", () => {
+  assert.equal(maintenance.runShell("exit 0", 5000).status, 0);
+  assert.equal(maintenance.runShell("exit 7", 5000).status, 7);
 });

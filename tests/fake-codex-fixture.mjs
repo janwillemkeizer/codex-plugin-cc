@@ -15,6 +15,7 @@ export function installFakeCodex(binDir, behavior = "review-ok") {
 // maintenance check by mistake installs nothing on this machine.
 const INERT_MAINTENANCE = {
   intervalDays: 7,
+  updateWithinSeconds: 300,
   codexCli: { latestUrl: "http://127.0.0.1:9/codex", update: "update-codex-cli" },
   plugin: { manifestUrl: "http://127.0.0.1:9/plugin", update: "update-plugin" },
   upstream: { repo: "openai/codex-plugin-cc", commitUrl: "http://127.0.0.1:9/upstream", reviewedSha: "a".repeat(40) }

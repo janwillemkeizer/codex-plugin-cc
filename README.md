@@ -3,7 +3,7 @@
 A fork of [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc), cut down to one thing:
 asking Codex for an adversarial review from Claude Code.
 
-It runs on macOS and Linux and needs Node.js 18.18 or later, the Codex CLI
+It runs on macOS and Linux and needs Node.js 20.3 or later, the Codex CLI
 (`npm install -g @openai/codex`, then `codex login`) and git.
 
 ## What it does
@@ -48,11 +48,12 @@ The review prompt is `plugins/codex/prompts/adversarial-review.md`; the shape of
 Before a review starts, the companion asks Codex whether the account has usage left. When Codex
 answers that it has none and there are no credits to fall back on, the companion exits 1 without
 starting a thread; with the real CLI that answer is there in about a second. An answer that is
-unknown or cannot be read lets the review start.
+unknown or cannot be read, or that is not there within three seconds, lets the review start.
 
 A limit that is reached during the review ends it at once as well, like any other error Codex does
 not retry. In both cases `usageLimitReached` is `true` in the JSON payload, `parseError` holds a
-message with the words "usage limit" and the maintenance lookups are not waited for.
+message with the words "usage limit" and the maintenance lookups are not waited for. What Codex
+wrote before the error stands in `rawOutput` and is not read as the review.
 
 ## Maintenance
 
@@ -68,8 +69,14 @@ per seven days and compares them with what is installed at every review:
 The review prints its result first and then carries out the updates. Each one ends in a notice
 under the result (in the `maintenance` field with `--json`): what was updated, which command failed
 with which exit status, or what is left to do. A failed update never changes the review's result or
-exit status and is tried again at the next review. One review at a time runs updates; a review
-that ends on a usage limit runs none.
+exit status. It is not run again until the next lookup, so a command that cannot succeed on this
+machine runs once per seven days and not at every review.
+
+An update starts only within `updateWithinSeconds` (300) after the review started. A review that
+took longer names the command and leaves the update to the next review, so the caller's time limit
+for the review is not spent on an install. An update gets 120 seconds; one that runs out of time is
+stopped together with the programs it started. One review at a time runs updates; a review that
+ends on a usage limit runs none.
 
 `plugins/codex/maintenance.json` holds the sources, the commands, the interval and
 `upstream.reviewedSha`. `CODEX_PLUGIN_MAINTENANCE=notify` reports without running a command and

@@ -1,12 +1,12 @@
 {
   "name": "@openai/codex-plugin-cc",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
   "type": "module",
   "description": "Ask Codex for an adversarial review from Claude Code.",
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=18.18.0"
+    "node": ">=20.3.0"
   },
   "scripts": {
     "bump-version": "node scripts/bump-version.mjs",

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.1
+
+- An update that failed is not run again until the next lookup.
+- Updates start only within `updateWithinSeconds` after the review started; a longer review names the command.
+- An update that runs out of time is stopped together with the programs it started.
+- A review starts when Codex does not answer the usage question within three seconds.
+- A usage limit after Codex wrote a note gives the usage-limit message, not a JSON parse error.
+- A Codex CLI whose version cannot be read after its update is reported and the other updates go on.
+- Node.js 20.3 or later is needed.
+
 ## 2.2.0
 
 - A review carries out the maintenance it finds: it updates the Codex CLI and this plugin and reports what it did.

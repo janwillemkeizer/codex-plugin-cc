@@ -46,6 +46,7 @@ function renderMaintenance(notices) {
 }
 
 async function handleAdversarialReview(argv) {
+  const reviewStartedAt = new Date();
   const { options, positionals } = parseArgs(normalizeArgv(argv), {
     valueOptions: ["base", "scope", "model", "cwd"],
     // --wait and --background are accepted for callers that pass them: the review always runs in
@@ -76,7 +77,11 @@ async function handleAdversarialReview(argv) {
     outputSchema: readOutputSchema(REVIEW_SCHEMA),
     onProgress: options.json ? null : (message) => process.stderr.write(`[codex] ${message}\n`)
   });
-  const parsed = parseStructuredOutput(result.finalMessage, result.errorMessage ?? result.stderr);
+  // A turn that failed has no answer to parse: what Codex wrote before the error is not the review.
+  const parsed =
+    result.status !== 0 && result.errorMessage
+      ? { parsed: null, parseError: result.errorMessage, rawOutput: result.finalMessage }
+      : parseStructuredOutput(result.finalMessage, result.errorMessage ?? result.stderr);
   if (result.usageLimitReached) {
     // Without usage the caller moves on to another reviewer: the answer waits for no lookup or update.
     lookups.abort();
@@ -87,6 +92,7 @@ async function handleAdversarialReview(argv) {
       return work.map((item) => item.message);
     }
     return carryOutMaintenance(work, {
+      reviewStartedAt,
       readCodexVersion: () => getCodexAvailability(cwd).detail,
       // Claude Code keeps each installed version of the plugin in a folder of its own.
       pluginInstalled: (version) => fs.existsSync(path.join(ROOT_DIR, "..", version, ".claude-plugin", "plugin.json"))

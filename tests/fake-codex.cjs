@@ -185,7 +185,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       break;
 
     case "account/rateLimits/read":
-      if (BEHAVIOR === "usage-read-unsupported") {
+      if (BEHAVIOR === "usage-read-hangs") {
+        // No answer at all: the review has to start without one.
+      } else if (BEHAVIOR === "usage-read-unsupported") {
         send({ id: message.id, error: { code: -32601, message: "Unsupported method: account/rateLimits/read" } });
       } else {
         send({ id: message.id, result: rateLimits() });
@@ -228,6 +230,22 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         };
         send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
         send({ method: "error", params: { threadId, turnId, willRetry: false, error: errors[BEHAVIOR] } });
+      } else if (BEHAVIOR === "usage-limit-after-commentary") {
+        send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
+        send({
+          method: "item/completed",
+          params: { threadId, turnId, item: { type: "agentMessage", id: "note_" + turnId, text: "Reading the diff first.", phase: "commentary" } }
+        });
+        send({
+          method: "error",
+          params: { threadId, turnId, willRetry: false, error: { message: "You've hit your usage limit. Try again at 1:36 AM.", codexErrorInfo: "usageLimitExceeded" } }
+        });
+      } else if (BEHAVIOR === "slow-review") {
+        send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
+        setTimeout(() => {
+          send(finalAnswer(threadId, turnId, reviewPayload()));
+          send({ method: "turn/completed", params: { threadId, turn: buildTurn(turnId, "completed") } });
+        }, 1500);
       } else if (BEHAVIOR === "retried-error") {
         send({ method: "turn/started", params: { threadId, turn: buildTurn(turnId) } });
         send({ method: "error", params: { threadId, turnId, willRetry: true, error: { message: "Reconnecting... 1/5", codexErrorInfo: "other" } } });

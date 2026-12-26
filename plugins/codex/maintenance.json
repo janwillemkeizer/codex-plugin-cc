@@ -1,5 +1,6 @@
 {
   "intervalDays": 7,
+  "updateWithinSeconds": 300,
   "codexCli": {
     "latestUrl": "https://registry.npmjs.org/@openai/codex/latest",
     "update": "npm install -g @openai/codex@latest"

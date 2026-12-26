@@ -32,6 +32,7 @@ import { CodexAppServerClient } from "./app-server.mjs";
 import { binaryAvailable } from "./process.mjs";
 
 const SERVICE_NAME = "claude_code_codex_plugin";
+const USAGE_ANSWER_TIMEOUT_MS = 3000;
 // The errors that mean the account or its budget has no usage left.
 const USAGE_LIMIT_ERRORS = new Set([
   "usageLimitExceeded",
@@ -428,16 +429,26 @@ function describeWindow(window) {
 
 /**
  * Tells whether the account has usage left, from Codex's own answer. Only an explicit "no" without
- * credits to fall back on counts: an unknown or unreadable answer lets the review start.
+ * credits to fall back on counts: an unknown or unreadable answer, or none within three seconds,
+ * lets the review start.
  *
  * @returns {Promise<string | null>} the reason no review can run, or null
  */
 async function readUsageLimit(client) {
   /** @type {GetAccountRateLimitsResponse} */
   let answer;
+  let timer;
   try {
-    answer = await client.request("account/rateLimits/read", undefined);
+    const unanswered = new Promise((resolve) => {
+      timer = setTimeout(resolve, USAGE_ANSWER_TIMEOUT_MS, null);
+    });
+    answer = await Promise.race([client.request("account/rateLimits/read", undefined), unanswered]);
   } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!answer) {
     return null;
   }
 

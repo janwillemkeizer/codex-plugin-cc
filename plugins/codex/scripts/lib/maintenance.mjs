@@ -41,13 +41,19 @@ function resolveStatePath(env) {
   return env[STATE_ENV] || path.join(os.homedir(), ".cache", "codex-plugin-cc", "maintenance.json");
 }
 
+// `failed` holds, per kind of work, the version whose update did not succeed.
 function readState(statePath) {
   try {
     const state = readJsonFile(statePath);
-    return { checkedAt: state.checkedAt ?? null, remote: state.remote ?? {} };
+    return { checkedAt: state.checkedAt ?? null, remote: state.remote ?? {}, failed: state.failed ?? {} };
   } catch {
-    return { checkedAt: null, remote: {} };
+    return { checkedAt: null, remote: {}, failed: {} };
   }
+}
+
+function writeState(statePath, state) {
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 }
 
 function isDue(state, intervalDays, now) {
@@ -97,6 +103,8 @@ async function refresh(state, config, now, fetchJson, signal) {
 
   return {
     checkedAt: complete ? now.toISOString() : null,
+    // A complete lookup gives a failed update a new try.
+    failed: complete ? {} : state.failed,
     remote: {
       codexCli: codexCli ?? state.remote.codexCli ?? null,
       plugin: plugin ?? state.remote.plugin ?? null,
@@ -151,35 +159,51 @@ export function buildNotices(facts) {
   return findWork(facts).map((item) => item.message);
 }
 
-function runShell(command) {
-  return spawnSync("sh", ["-c", command], { stdio: "ignore", timeout: UPDATE_TIMEOUT_MS });
+// The command leads a process group of its own, so a timeout stops what it started as well.
+export function runShell(command, timeoutMs = UPDATE_TIMEOUT_MS) {
+  const result = spawnSync("sh", ["-c", command], { stdio: "ignore", timeout: timeoutMs, detached: true });
+  if (result.error?.code === "ETIMEDOUT") {
+    try {
+      process.kill(-result.pid, "SIGKILL");
+    } catch {
+      // Nothing of the group is left.
+    }
+  }
+  return result;
 }
 
 function describeFailure(result) {
   return result.signal ? `signal ${result.signal}` : `exit ${result.status}`;
 }
 
+// Each update returns its notice and whether the item is still behind.
 function updateCodexCli(item, options) {
   const result = options.run(item.command);
   if (result.status !== 0) {
-    return `${item.state} The update failed (${describeFailure(result)}): ${item.command}`;
+    return { failed: true, notice: `${item.state} The update failed (${describeFailure(result)}): ${item.command}` };
   }
-  const now = options.readCodexVersion();
-  if (isNewer(item.available, now)) {
-    return `${item.state} The update ran and the installed version is still ${parseVersion(now).join(".")}: ${item.command}`;
+  const now = parseVersion(options.readCodexVersion());
+  if (!now) {
+    return { failed: true, notice: `${item.state} The update ran and the installed version cannot be read: ${item.command}` };
   }
-  return `Codex CLI updated from ${item.installed} to ${parseVersion(now).join(".")}.`;
+  if (isNewer(item.available, now.join("."))) {
+    return { failed: true, notice: `${item.state} The update ran and the installed version is still ${now.join(".")}: ${item.command}` };
+  }
+  return { failed: false, notice: `Codex CLI updated from ${item.installed} to ${now.join(".")}.` };
 }
 
 function updatePlugin(item, options) {
   if (options.pluginInstalled(item.available)) {
-    return `This plugin is ${item.installed} and ${item.available} is installed. Restart Claude Code to load it.`;
+    return { failed: false, notice: `This plugin is ${item.installed} and ${item.available} is installed. Restart Claude Code to load it.` };
   }
   const result = options.run(item.command);
   if (result.status !== 0) {
-    return `${item.state} The update failed (${describeFailure(result)}): ${item.command}`;
+    return { failed: true, notice: `${item.state} The update failed (${describeFailure(result)}): ${item.command}` };
   }
-  return `This plugin was updated from ${item.installed} to ${item.available}. An open Claude Code session loads it after a restart.`;
+  return {
+    failed: false,
+    notice: `This plugin was updated from ${item.installed} to ${item.available}. An open Claude Code session loads it after a restart.`
+  };
 }
 
 // One review at a time runs update commands: two installs of one package at once corrupt it.
@@ -199,36 +223,68 @@ function takeLock(lockPath, now) {
 
 /**
  * Carries out the work that has a command and returns one notice per item: what was done, what
- * failed, or what is left for a reader. With CODEX_PLUGIN_MAINTENANCE=notify, or while another
- * review holds the lock, it runs nothing and the notices name the commands. It never throws.
+ * failed, or what is left for a reader. It runs nothing and names the commands with
+ * CODEX_PLUGIN_MAINTENANCE=notify, while another review holds the lock, and when the review
+ * started longer ago than `updateWithinSeconds`: the caller's time for the review is spent then.
+ * An update that failed is run again only after the next complete lookup. It never throws.
  *
  * @param {ReturnType<typeof findWork>} work
- * @param {{ readCodexVersion: () => string, pluginInstalled: (version: string) => boolean, env?: NodeJS.ProcessEnv, statePath?: string, run?: (command: string) => { status: number | null, signal: string | null }, now?: Date }} options
+ * @param {{ readCodexVersion: () => string, pluginInstalled: (version: string) => boolean, reviewStartedAt?: Date, env?: NodeJS.ProcessEnv, config?: { updateWithinSeconds: number }, statePath?: string, run?: (command: string) => { status: number | null, signal: string | null }, now?: Date }} options
  */
 export function carryOutMaintenance(work, options) {
   const env = options.env ?? process.env;
   const plain = work.map((item) => item.message);
-  if (env[SWITCH_ENV] === "notify" || !work.some((item) => item.command)) {
+  if (env[SWITCH_ENV] === "notify") {
     return plain;
   }
 
-  const lockPath = `${options.statePath ?? resolveStatePath(env)}.lock`;
   let locked = false;
+  let lockPath = "";
   try {
-    locked = takeLock(lockPath, options.now ?? new Date());
-    if (!locked) {
-      return plain;
-    }
-    const tools = { ...options, run: options.run ?? runShell };
-    return work.map((item) => {
-      if (item.kind === "codexCli") {
-        return updateCodexCli(item, tools);
-      }
-      if (item.kind === "plugin") {
-        return updatePlugin(item, tools);
+    const statePath = options.statePath ?? resolveStatePath(env);
+    const state = readState(statePath);
+    const failedEarlier = (item) => Boolean(item.command) && state.failed[item.kind] === item.available;
+    const left = (item) => {
+      if (failedEarlier(item)) {
+        return `${item.state} The update failed at an earlier review and is tried again after the next lookup: ${item.command}`;
       }
       return item.message;
+    };
+    if (!work.some((item) => item.command)) {
+      return work.map(left);
+    }
+
+    const now = options.now ?? new Date();
+    const config = options.config ?? loadConfig(env);
+    const outOfTime = options.reviewStartedAt && now.getTime() - options.reviewStartedAt.getTime() > config.updateWithinSeconds * 1000;
+    if (outOfTime) {
+      return work.map(left);
+    }
+
+    lockPath = `${statePath}.lock`;
+    locked = takeLock(lockPath, now);
+    if (!locked) {
+      return work.map(left);
+    }
+
+    const tools = { ...options, run: options.run ?? runShell };
+    const updates = { codexCli: updateCodexCli, plugin: updatePlugin };
+    let recorded = false;
+    const notices = work.map((item) => {
+      if (!item.command || failedEarlier(item)) {
+        return left(item);
+      }
+      const outcome = updates[item.kind](item, tools);
+      if (outcome.failed) {
+        state.failed[item.kind] = item.available;
+        recorded = true;
+      }
+      return outcome.notice;
     });
+    if (recorded) {
+      writeState(statePath, state);
+    }
+    return notices;
   } catch {
     return plain;
   } finally {
@@ -258,8 +314,7 @@ export async function checkMaintenance(options) {
 
     if (isDue(state, config.intervalDays, now)) {
       state = await refresh(state, config, now, options.fetchJson ?? fetchJsonWithTimeout, options.signal);
-      fs.mkdirSync(path.dirname(statePath), { recursive: true });
-      fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+      writeState(statePath, state);
     }
 
     return findWork({
