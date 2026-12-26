@@ -395,57 +395,62 @@ export function hasAppServer(cwd) {
  */
 export async function runReviewTurn(cwd, options) {
   const client = await CodexAppServerClient.connect(cwd);
+  let result;
   try {
-    const usageLimit = await readUsageLimit(client);
-    if (usageLimit) {
-      return {
-        status: 1,
-        threadId: null,
-        finalMessage: "",
-        reasoningSummary: [],
-        errorMessage: usageLimit,
-        usageLimitReached: true,
-        stderr: cleanCodexStderr(client.stderr)
-      };
-    }
-
-    emitProgress(options.onProgress, "Starting Codex review thread.");
-    const response = await client.request("thread/start", buildThreadParams(cwd, options.model));
-    const threadId = response.thread.id;
-    emitProgress(options.onProgress, `Thread ready (${threadId}).`);
-
-    const turnState = await captureTurn(
-      client,
-      threadId,
-      () =>
-        client.request("turn/start", {
-          threadId,
-          input: buildTurnInput(options.prompt),
-          model: options.model ?? null,
-          outputSchema: options.outputSchema ?? null
-        }),
-      options.onProgress
-    );
-
-    const failed = turnState.finalStatus !== "completed";
-    const usageLimitReached = failed && USAGE_LIMIT_ERRORS.has(/** @type {string} */ (turnState.error?.codexErrorInfo));
-    let errorMessage = turnState.error?.message ?? null;
-    if (usageLimitReached && !/usage limit/i.test(errorMessage)) {
-      errorMessage = `Codex usage limit reached: ${errorMessage}`;
-    }
-
-    return {
-      status: failed ? 1 : 0,
-      threadId,
-      finalMessage: turnState.lastAgentMessage,
-      reasoningSummary: turnState.reasoningSummary,
-      errorMessage,
-      usageLimitReached,
-      stderr: cleanCodexStderr(client.stderr)
-    };
+    result = await review(client, cwd, options);
   } finally {
     await client.close();
   }
+  // Complete only now: Codex writes to it until it has ended.
+  return { ...result, stderr: cleanCodexStderr(client.stderr) };
+}
+
+async function review(client, cwd, options) {
+  const usageLimit = await readUsageLimit(client);
+  if (usageLimit) {
+    return {
+      status: 1,
+      threadId: null,
+      finalMessage: "",
+      reasoningSummary: [],
+      errorMessage: usageLimit,
+      usageLimitReached: true
+    };
+  }
+
+  emitProgress(options.onProgress, "Starting Codex review thread.");
+  const response = await client.request("thread/start", buildThreadParams(cwd, options.model));
+  const threadId = response.thread.id;
+  emitProgress(options.onProgress, `Thread ready (${threadId}).`);
+
+  const turnState = await captureTurn(
+    client,
+    threadId,
+    () =>
+      client.request("turn/start", {
+        threadId,
+        input: buildTurnInput(options.prompt),
+        model: options.model ?? null,
+        outputSchema: options.outputSchema ?? null
+      }),
+    options.onProgress
+  );
+
+  const failed = turnState.finalStatus !== "completed";
+  const usageLimitReached = failed && USAGE_LIMIT_ERRORS.has(/** @type {string} */ (turnState.error?.codexErrorInfo));
+  let errorMessage = turnState.error?.message ?? null;
+  if (usageLimitReached && !/usage limit/i.test(errorMessage)) {
+    errorMessage = `Codex usage limit reached: ${errorMessage}`;
+  }
+
+  return {
+    status: failed ? 1 : 0,
+    threadId,
+    finalMessage: turnState.lastAgentMessage,
+    reasoningSummary: turnState.reasoningSummary,
+    errorMessage,
+    usageLimitReached
+  };
 }
 
 export function parseStructuredOutput(rawOutput, failureMessage) {

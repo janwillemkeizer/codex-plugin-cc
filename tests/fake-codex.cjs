@@ -157,7 +157,7 @@ function runPlainTurn(threadId, turnId, payload) {
       send({ id: "approval-1", method: "item/commandExecution/requestApproval", params: { threadId, turnId } });
       break;
     case "uses-tools":
-      process.stderr.write("WARNING: proceeding, even though we could not update PATH: denied\n\nA note of Codex.  \n");
+      process.on("exit", () => fs.writeSync(2, "WARNING: proceeding, even though we could not update PATH: denied\n\nA note of Codex.  \n"));
       sendItem("started", threadId, turnId, { type: "commandExecution", command: "git  diff\n--stat", status: "inProgress" });
       sendItem("completed", threadId, turnId, { type: "commandExecution", command: "x".repeat(97), status: "failed", exitCode: 0 });
       sendItem("completed", threadId, turnId, { type: "commandExecution", command: "y".repeat(96), status: "declined", exitCode: null });
