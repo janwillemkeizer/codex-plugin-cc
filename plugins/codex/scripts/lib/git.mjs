@@ -8,7 +8,6 @@ const MAX_UNTRACKED_BYTES = 24 * 1024;
 const MAX_INLINE_FILES = 2;
 const MAX_INLINE_DIFF_BYTES = 256 * 1024;
 
-// runCommand starts git without a shell, so repository-derived arguments reach it literally.
 function git(cwd, args) {
   return runCommand("git", args, { cwd });
 }

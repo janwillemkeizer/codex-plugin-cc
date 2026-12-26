@@ -1,13 +1,11 @@
 import { spawnSync } from "node:child_process";
 
-export function runCommand(command, args = [], options = {}) {
+// Starts the command itself, never a shell, so no argument is read as shell syntax.
+export function runCommand(command, args, options) {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
-    env: options.env,
     encoding: "utf8",
-    input: options.input,
-    maxBuffer: options.maxBuffer,
-    stdio: options.stdio ?? "pipe"
+    maxBuffer: options.maxBuffer
   });
 
   return {
@@ -21,7 +19,7 @@ export function runCommand(command, args = [], options = {}) {
   };
 }
 
-export function runCommandChecked(command, args = [], options = {}) {
+export function runCommandChecked(command, args, options) {
   const result = runCommand(command, args, options);
   if (result.error) {
     throw result.error;
@@ -32,7 +30,7 @@ export function runCommandChecked(command, args = [], options = {}) {
   return result;
 }
 
-export function binaryAvailable(command, versionArgs = ["--version"], options = {}) {
+export function binaryAvailable(command, versionArgs, options) {
   const result = runCommand(command, versionArgs, options);
   if (result.error && /** @type {NodeJS.ErrnoException} */ (result.error).code === "ENOENT") {
     return { available: false, detail: "not found" };
@@ -47,19 +45,16 @@ export function binaryAvailable(command, versionArgs = ["--version"], options = 
   return { available: true, detail: result.stdout.trim() || result.stderr.trim() || "ok" };
 }
 
-export function formatCommandFailure(result) {
+function formatCommandFailure(result) {
   const parts = [`${result.command} ${result.args.join(" ")}`.trim()];
   if (result.signal) {
     parts.push(`signal=${result.signal}`);
   } else {
     parts.push(`exit=${result.status}`);
   }
-  const stderr = (result.stderr || "").trim();
-  const stdout = (result.stdout || "").trim();
-  if (stderr) {
-    parts.push(stderr);
-  } else if (stdout) {
-    parts.push(stdout);
+  const output = result.stderr.trim() || result.stdout.trim();
+  if (output) {
+    parts.push(output);
   }
   return parts.join(": ");
 }
