@@ -238,13 +238,9 @@ export function carryOutMaintenance(work, options) {
 
     const now = options.now ?? new Date();
     const config = options.config ?? loadConfig(env);
-    const outOfTime = options.reviewStartedAt && now.getTime() - options.reviewStartedAt.getTime() > config.updateWithinSeconds * 1000;
-    if (outOfTime) {
-      return work.map(left);
-    }
-
+    const outOfTime = options.reviewStartedAt && now - options.reviewStartedAt > config.updateWithinSeconds * 1000;
     const lockPath = `${statePath}.lock`;
-    if (!takeLock(lockPath, now)) {
+    if (outOfTime || !takeLock(lockPath, now)) {
       return work.map(left);
     }
 
