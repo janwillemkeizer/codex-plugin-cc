@@ -161,6 +161,11 @@ function stillBehind(item, reason) {
 
 // Each update returns its notice and whether the item is still behind.
 function updateCodexCli(item, options) {
+  // A review in another repository can have run the update while this one was busy.
+  const current = parseVersion(options.readCodexVersion())?.join(".");
+  if (current && !isNewer(item.available, current)) {
+    return { failed: false, notice: `Codex CLI was updated from ${item.installed} to ${current} by another review.` };
+  }
   const result = options.run(item.command);
   if (result.status !== 0) {
     return stillBehind(item, `The update failed (${describeFailure(result)})`);

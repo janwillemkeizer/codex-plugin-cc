@@ -413,7 +413,11 @@ function failingUpdate() {
   return { status: 1, signal: null };
 }
 
-function carryOut(remote, { statePath = newStatePath(), env, ...overrides } = {}) {
+// `before` and `after` are what `codex --version` prints before and after an update command ran.
+function carryOut(
+  remote,
+  { statePath = newStatePath(), env, before = "codex-cli 0.177.4", after = "codex-cli 0.180.0", run = () => ({ status: 0, signal: null }), ...overrides } = {}
+) {
   const commands = [];
   const notices = carryOutMaintenance(
     findWork({ config: CONFIG, remote, codexVersionText: "codex-cli 0.177.4", pluginVersion: "2.0.0" }),
@@ -421,9 +425,9 @@ function carryOut(remote, { statePath = newStatePath(), env, ...overrides } = {}
       env: maintenanceEnv(statePath, env),
       run: (command) => {
         commands.push(command);
-        return { status: 0, signal: null };
+        return run(command);
       },
-      readCodexVersion: () => "codex-cli 0.180.0",
+      readCodexVersion: () => (commands.length > 0 ? after : before),
       pluginInstalled: () => false,
       ...overrides
     }
@@ -451,7 +455,7 @@ test("an update command that fails is reported with its exit status, and the nex
       const status = command === "update-codex-cli" ? 243 : 0;
       return { status, signal: null };
     },
-    readCodexVersion: () => "codex-cli 0.177.4"
+    after: "codex-cli 0.177.4"
   });
 
   assert.equal(notices[0], "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update failed (exit 243): update-codex-cli");
@@ -469,7 +473,7 @@ test("an update command that was stopped is reported with its signal", () => {
 });
 
 test("a Codex CLI update that leaves the old version installed is reported as not done", () => {
-  const { notices } = carryOut({ codexCli: "0.180.0" }, { readCodexVersion: () => "codex-cli 0.177.4" });
+  const { notices } = carryOut({ codexCli: "0.180.0" }, { after: "codex-cli 0.177.4" });
 
   assert.deepEqual(notices, [
     "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update ran and the installed version is still 0.177.4: update-codex-cli"
@@ -477,7 +481,7 @@ test("a Codex CLI update that leaves the old version installed is reported as no
 });
 
 test("a Codex CLI update that installs a newer version than the one looked up counts as done", () => {
-  const { notices } = carryOut({ codexCli: "0.180.0" }, { readCodexVersion: () => "codex-cli 0.181.2" });
+  const { notices } = carryOut({ codexCli: "0.180.0" }, { after: "codex-cli 0.181.2" });
 
   assert.deepEqual(notices, ["Codex CLI updated from 0.177.4 to 0.181.2."]);
 });
@@ -621,6 +625,13 @@ test("a review carries out the updates itself, once, and reports what it did", a
   assert.deepEqual(updatesRun(stateDir), ["codex", "plugin", "plugin"], "the CLI is not updated twice");
 });
 
+test("a Codex CLI that another review updated in the meantime is not updated again", () => {
+  const { notices, commands } = carryOut({ codexCli: "0.180.0" }, { before: "codex-cli 0.180.0" });
+
+  assert.deepEqual(commands, []);
+  assert.deepEqual(notices, ["Codex CLI was updated from 0.177.4 to 0.180.0 by another review."]);
+});
+
 test("a failing update leaves the review's result and exit status as they are", async (t) => {
   const { base } = await serve(t, answerWith(ONLY_CLI_BEHIND));
   const { repo, env } = makeReviewSetup(base, { mode: "on", codexUpdate: () => "exit 7" });
@@ -697,7 +708,7 @@ test("a plugin version that Claude Code has installed next to this one is not in
 });
 
 test("a Codex CLI whose version cannot be read after the update is reported, and the other updates go on", () => {
-  const { notices } = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { readCodexVersion: () => "not found" });
+  const { notices } = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { after: "not found" });
 
   assert.deepEqual(notices, [
     "Codex CLI 0.177.4 is installed and 0.180.0 is available. The update ran and the installed version cannot be read: update-codex-cli",
@@ -724,7 +735,7 @@ test("an update that failed is not run again at the next review", () => {
 
 test("an update that left the old version installed is not run again at the next review", () => {
   const statePath = newStatePath();
-  carryOut({ codexCli: "0.180.0" }, { statePath, readCodexVersion: () => "codex-cli 0.177.4" });
+  carryOut({ codexCli: "0.180.0" }, { statePath, after: "codex-cli 0.177.4" });
 
   const second = carryOut({ codexCli: "0.180.0" }, { statePath });
 
@@ -737,7 +748,7 @@ test("a failed update of one item does not hold back the other, and a newer vers
   carryOut({ codexCli: "0.180.0" }, { statePath, run: failingUpdate });
 
   const otherItem = carryOut({ codexCli: "0.180.0", plugin: "2.5.0" }, { statePath });
-  const newerVersion = carryOut({ codexCli: "0.181.0" }, { statePath, readCodexVersion: () => "codex-cli 0.181.0" });
+  const newerVersion = carryOut({ codexCli: "0.181.0" }, { statePath, after: "codex-cli 0.181.0" });
 
   assert.deepEqual(otherItem.commands, ["update-plugin"]);
   assert.deepEqual(newerVersion.commands, ["update-codex-cli"]);
