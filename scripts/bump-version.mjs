@@ -5,29 +5,23 @@ import process from "node:process";
 
 const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
+const TOP_LEVEL_VERSION = {
+  label: "version",
+  get: (json) => json.version,
+  set: (json, version) => {
+    json.version = version;
+  }
+};
+
 const TARGETS = [
   {
     file: "package.json",
-    values: [
-      {
-        label: "version",
-        get: (json) => json.version,
-        set: (json, version) => {
-          json.version = version;
-        }
-      }
-    ]
+    values: [TOP_LEVEL_VERSION]
   },
   {
     file: "package-lock.json",
     values: [
-      {
-        label: "version",
-        get: (json) => json.version,
-        set: (json, version) => {
-          json.version = version;
-        }
-      },
+      TOP_LEVEL_VERSION,
       {
         label: "packages[\"\"].version",
         get: (json) => json.packages?.[""]?.version,
@@ -40,15 +34,7 @@ const TARGETS = [
   },
   {
     file: "plugins/codex/.claude-plugin/plugin.json",
-    values: [
-      {
-        label: "version",
-        get: (json) => json.version,
-        set: (json, version) => {
-          json.version = version;
-        }
-      }
-    ]
+    values: [TOP_LEVEL_VERSION]
   },
   {
     file: ".claude-plugin/marketplace.json",
