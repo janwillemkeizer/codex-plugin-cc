@@ -293,16 +293,21 @@ test("a review starts when Codex never answers the usage question", () => {
   assert.ok(elapsed >= 3000 && elapsed < 6000, `waited ${elapsed} ms for the usage answer; the wait is 3000 ms`);
 });
 
-test("a spend limit during the turn counts as a usage limit and says so", () => {
-  const { repo, env } = makeRepoWithChange("spend-limit-mid-turn");
+for (const [owner, behavior] of [
+  ["project", "spend-limit-mid-turn"],
+  ["gateway", "gateway-limit-mid-turn"]
+]) {
+  test(`a spend limit of the ${owner} during the turn counts as a usage limit and says so`, () => {
+    const { repo, env } = makeRepoWithChange(behavior);
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
 
-  assert.equal(result.status, 1, result.stderr);
-  const payload = JSON.parse(result.stdout);
-  assert.equal(payload.usageLimitReached, true);
-  assert.equal(payload.parseError, "Codex usage limit reached: The project budget is spent.");
-});
+    assert.equal(result.status, 1, result.stderr);
+    const payload = JSON.parse(result.stdout);
+    assert.equal(payload.usageLimitReached, true);
+    assert.equal(payload.parseError, `Codex usage limit reached: The ${owner} budget is spent.`);
+  });
+}
 
 test("another error Codex will not retry ends the review at once, and is no usage limit", () => {
   const { repo, env } = makeRepoWithChange("fatal-error-mid-turn");

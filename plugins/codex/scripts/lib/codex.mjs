@@ -35,7 +35,8 @@ const USAGE_LIMIT_ERRORS = new Set([
   "sessionBudgetExceeded",
   "apiKeySpendLimitExceeded",
   "projectSpendLimitExceeded",
-  "organizationSpendLimitExceeded"
+  "organizationSpendLimitExceeded",
+  "gatewaySpendLimitExceeded"
 ]);
 
 function cleanCodexStderr(stderr) {

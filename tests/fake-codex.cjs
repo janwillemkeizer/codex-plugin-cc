@@ -149,6 +149,9 @@ function runPlainTurn(threadId, turnId, payload) {
     case "spend-limit-mid-turn":
       sendError(threadId, turnId, false, "The project budget is spent.", "projectSpendLimitExceeded");
       break;
+    case "gateway-limit-mid-turn":
+      sendError(threadId, turnId, false, "The gateway budget is spent.", "gatewaySpendLimitExceeded");
+      break;
     case "fatal-error-mid-turn":
       sendError(threadId, turnId, false, "The model was not found.", "modelNotFound");
       break;
