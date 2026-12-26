@@ -47,6 +47,8 @@ export class CodexAppServerClient {
     this.pending = new Map();
     this.nextId = 1;
     this.stderr = "";
+    /** @type {Error | null} */
+    this.exitError = null;
     /** @type {AppServerNotificationHandler | null} */
     this.notificationHandler = null;
 
@@ -67,6 +69,11 @@ export class CodexAppServerClient {
    * @returns {Promise<import("./app-server-protocol").AppServerResponse<M>>}
    */
   request(method, params) {
+    // Nothing answers a request to an app-server that has ended.
+    if (this.exitError) {
+      return Promise.reject(this.exitError);
+    }
+
     const id = this.nextId;
     this.nextId += 1;
 
@@ -118,8 +125,9 @@ export class CodexAppServerClient {
   }
 
   handleExit(error) {
+    this.exitError = error ?? new Error("codex app-server connection closed.");
     for (const pending of this.pending.values()) {
-      pending.reject(error ?? new Error("codex app-server connection closed."));
+      pending.reject(this.exitError);
     }
     this.pending.clear();
     this.resolveExit(error);

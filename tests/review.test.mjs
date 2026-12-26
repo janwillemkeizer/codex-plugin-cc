@@ -337,15 +337,20 @@ for (const [title, behavior] of [
   });
 }
 
-test("adversarial review fails when the app-server exits before the turn completes", () => {
-  const { repo, env } = makeRepoWithChange("dies-mid-turn");
+for (const [moment, behavior] of [
+  ["when it is asked for the usage", "dies-on-usage-question"],
+  ["before the turn completes", "dies-mid-turn"]
+]) {
+  test(`adversarial review fails when the app-server exits ${moment}`, () => {
+    const { repo, env } = makeRepoWithChange(behavior);
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
 
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /codex app-server exited unexpectedly \(exit 3\)/);
-  assert.equal(result.stdout, "");
-});
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, "codex app-server exited unexpectedly (exit 3).\n");
+    assert.equal(result.stdout, "");
+  });
+}
 
 test("adversarial review leaves no process and no state behind", async () => {
   const { repo, binDir, env } = makeRepoWithChange();
