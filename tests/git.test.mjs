@@ -150,3 +150,16 @@ test("collectReviewContext keeps untracked file content in lightweight working t
   assert.match(context.content, /## Untracked Files/);
   assert.match(context.content, /UNTRACKED_RISK_MARKER/);
 });
+
+test("an untracked file with an accent, a quote or a space in its name is read like any other", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  for (const name of ["naïef.js", 'say "hi".js', " leading.js"]) {
+    fs.writeFileSync(path.join(cwd, name), `content of ${name}\n`);
+  }
+
+  const { content } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+
+  assert.match(content, /### naïef\.js\n```\ncontent of naïef\.js\n```/);
+  assert.match(content, /### say "hi"\.js\n```\ncontent of say "hi"\.js\n```/);
+  assert.match(content, /### {2}leading\.js\n```\ncontent of {2}leading\.js\n```/);
+});

@@ -16,8 +16,9 @@ function gitChecked(cwd, args, options = {}) {
   return runCommandChecked("git", args, { cwd, ...options });
 }
 
-function gitLines(cwd, args) {
-  return gitChecked(cwd, args).stdout.trim().split("\n").filter(Boolean);
+// With -z git prints each path as it is; without it a path with an accent or a quote comes escaped.
+function gitPaths(cwd, [subcommand, ...args]) {
+  return gitChecked(cwd, [subcommand, "-z", ...args]).stdout.split("\0").filter(Boolean);
 }
 
 /**
@@ -88,9 +89,9 @@ function getCurrentBranch(cwd) {
 }
 
 function getWorkingTreeState(cwd) {
-  const staged = gitLines(cwd, ["diff", "--cached", "--name-only"]);
-  const unstaged = gitLines(cwd, ["diff", "--name-only"]);
-  const untracked = gitLines(cwd, ["ls-files", "--others", "--exclude-standard"]);
+  const staged = gitPaths(cwd, ["diff", "--cached", "--name-only"]);
+  const unstaged = gitPaths(cwd, ["diff", "--name-only"]);
+  const untracked = gitPaths(cwd, ["ls-files", "--others", "--exclude-standard"]);
 
   return {
     staged,
@@ -190,7 +191,7 @@ export function collectReviewContext(repoRoot, target) {
     const { baseRef } = target;
     const mergeBase = gitChecked(repoRoot, ["merge-base", "HEAD", baseRef]).stdout.trim();
     const commitRange = `${mergeBase}..HEAD`;
-    const changedFiles = gitLines(repoRoot, ["diff", "--name-only", commitRange]);
+    const changedFiles = gitPaths(repoRoot, ["diff", "--name-only", commitRange]);
     diffs = readInlineDiffs(repoRoot, changedFiles, [[commitRange]]);
     details = collectBranchContext(repoRoot, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs });
   }
