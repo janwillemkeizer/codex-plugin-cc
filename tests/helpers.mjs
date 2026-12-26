@@ -4,6 +4,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { text as readText } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "codex-plugin-test-"));
@@ -57,14 +58,14 @@ export function processesMentioning(text) {
     .map((line) => line.trim());
 }
 
-export async function waitFor(predicate, { timeoutMs = 5000, intervalMs = 50 } = {}) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    const value = await predicate();
-    if (value) {
-      return value;
+/** Tells whether `predicate` becomes true within the time. */
+export async function waitFor(predicate, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) {
+      return false;
     }
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    await sleep(50);
   }
-  throw new Error("Timed out waiting for condition.");
+  return true;
 }

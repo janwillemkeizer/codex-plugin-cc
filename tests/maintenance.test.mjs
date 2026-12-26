@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -7,7 +6,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
-import { makeGitRepo, makeTempDir, runAsync } from "./helpers.mjs";
+import { makeGitRepo, makeTempDir, runAsync, waitFor } from "./helpers.mjs";
 import * as maintenance from "../plugins/codex/scripts/lib/maintenance.mjs";
 import {
   checkMaintenance,
@@ -876,7 +875,7 @@ function alive(pid) {
   }
 }
 
-test("an update that runs out of time is stopped together with the programs it started", () => {
+test("an update that runs out of time is stopped together with the programs it started", async () => {
   const pidFile = path.join(makeTempDir(), "started.pid");
 
   const result = maintenance.runShell(`sleep 30 & echo $! > "${pidFile}"; wait`, 500);
@@ -885,11 +884,7 @@ test("an update that runs out of time is stopped together with the programs it s
   try {
     assert.equal(result.signal, "SIGTERM");
     // The kill is sent before runShell returns; the system needs a moment to end the program.
-    const deadline = Date.now() + 2000;
-    while (alive(started) && Date.now() < deadline) {
-      spawnSync("sleep", ["0.05"]);
-    }
-    assert.equal(alive(started), false, "the program the update started is still running");
+    assert.ok(await waitFor(() => !alive(started), 2000), "the program the update started is still running");
   } finally {
     if (alive(started)) {
       process.kill(started, "SIGKILL");

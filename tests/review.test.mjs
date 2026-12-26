@@ -364,7 +364,7 @@ test("adversarial review leaves no process and no state behind", async () => {
   });
 
   assert.equal(result.status, 0, result.stderr);
-  await waitFor(() => processesMentioning(binDir).length === 0, { timeoutMs: 3000 }).catch(() => {});
+  await waitFor(() => processesMentioning(binDir).length === 0, 3000);
   assert.deepEqual(processesMentioning(binDir), [], "no Codex process is left");
   assert.deepEqual(processesMentioning(repo), [], "no process works in the repository");
   assert.deepEqual(fs.readdirSync(pluginData), [], "nothing is written to the plugin data directory");
@@ -381,13 +381,14 @@ test("a review that is terminated stops its Codex app-server", async () => {
       companion = child;
     }
   });
-  await waitFor(() => processesMentioning(binDir).some((line) => line.includes("app-server")));
+  const started = await waitFor(() => processesMentioning(binDir).some((line) => line.includes("app-server")));
+  assert.ok(started, "the app-server has started");
 
   companion.kill("SIGTERM");
   const result = await finished;
 
   assert.notEqual(result.status, 0);
-  await waitFor(() => processesMentioning(binDir).length === 0, { timeoutMs: 3000 }).catch(() => {});
+  await waitFor(() => processesMentioning(binDir).length === 0, 3000);
   assert.deepEqual(processesMentioning(binDir), [], "the app-server is gone");
 });
 
