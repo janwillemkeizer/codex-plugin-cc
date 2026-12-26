@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.3.0
+
+- The shell no longer runs what stands in the focus text: `/codex:adversarial-review` passes it through stdin (`--arguments-from-stdin`).
+- An apostrophe in the focus text no longer hides the options after it, and `--base=a=b` keeps its whole value.
+- A new symlink is sent to Codex as the path it points to, not as the content of that file.
+- New files with an accent or a quote in their name are part of the review.
+- The content of new files is sent along up to 256 KiB in total; Codex reads the rest itself.
+- A Codex that stops while it is asked for the usage fails the review; it ended with status 0 and no output.
+- A Codex that stops while it gets the prompt gives its exit as the reason, and one that ignores the stop signal is killed after two seconds.
+- A spend limit of the gateway counts as a usage limit.
+- Two reviews at once, in two repositories, no longer both update the Codex CLI, and the one beside a running update no longer names the command to run.
+- The text of a crash is no longer read as the version of the Codex CLI.
+
 ## 2.2.1
 
 - An update that failed is not run again until the next lookup.
