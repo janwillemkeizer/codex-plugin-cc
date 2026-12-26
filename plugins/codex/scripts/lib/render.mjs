@@ -81,44 +81,35 @@ function appendReasoningSection(lines, reasoningSummary) {
   }
 }
 
+function renderUnreadableResult(parsedResult, meta, explanation) {
+  const lines = [`# Codex ${meta.reviewLabel}`, "", ...explanation];
+
+  if (parsedResult.rawOutput) {
+    lines.push("", "Raw final message:", "", "```text", parsedResult.rawOutput, "```");
+  }
+
+  appendReasoningSection(lines, meta.reasoningSummary);
+
+  return `${lines.join("\n").trimEnd()}\n`;
+}
 
 export function renderReviewResult(parsedResult, meta) {
   if (!parsedResult.parsed) {
-    const lines = [
-      `# Codex ${meta.reviewLabel}`,
-      "",
+    return renderUnreadableResult(parsedResult, meta, [
       "Codex did not return valid structured JSON.",
       "",
       `- Parse error: ${parsedResult.parseError}`
-    ];
-
-    if (parsedResult.rawOutput) {
-      lines.push("", "Raw final message:", "", "```text", parsedResult.rawOutput, "```");
-    }
-
-    appendReasoningSection(lines, meta.reasoningSummary ?? parsedResult.reasoningSummary);
-
-    return `${lines.join("\n").trimEnd()}\n`;
+    ]);
   }
 
   const validationError = validateReviewResultShape(parsedResult.parsed);
   if (validationError) {
-    const lines = [
-      `# Codex ${meta.reviewLabel}`,
-      "",
+    return renderUnreadableResult(parsedResult, meta, [
       `Target: ${meta.targetLabel}`,
       "Codex returned JSON with an unexpected review shape.",
       "",
       `- Validation error: ${validationError}`
-    ];
-
-    if (parsedResult.rawOutput) {
-      lines.push("", "Raw final message:", "", "```text", parsedResult.rawOutput, "```");
-    }
-
-    appendReasoningSection(lines, meta.reasoningSummary ?? parsedResult.reasoningSummary);
-
-    return `${lines.join("\n").trimEnd()}\n`;
+    ]);
   }
 
   const data = normalizeReviewResultData(parsedResult.parsed);
