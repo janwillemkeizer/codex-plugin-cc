@@ -16,12 +16,27 @@ test("Codex may only read, has no servers, apps or plugins of the user, asks for
   assert.deepEqual(fakeState(binDir).lastThreadStart, {
     cwd: fs.realpathSync(repo),
     model: null,
-    config: { "features.apps": false, "features.plugins": false, mcp_servers: { docs: { enabled: false } } },
+    config: {
+      "features.apps": false,
+      "features.plugins": false,
+      mcp_servers: { docs: { enabled: false } },
+      default_permissions: "read-only-review",
+      permissions: { "read-only-review": { extends: ":read-only", filesystem: { "/home/user/.codex/auth.json": "deny" } } }
+    },
     approvalPolicy: "never",
-    sandbox: "read-only",
     serviceName: "claude_code_codex_plugin",
     ephemeral: true
   });
+});
+
+test("a Codex that does not take over the read-only permissions gets no review to do", () => {
+  const { binDir, review } = makeRepoWithChange("ignores-permissions");
+
+  const result = review();
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Codex did not take over the read-only permissions of the review\. Update the Codex CLI\.\n$/);
+  assert.equal(fakeState(binDir).lastTurnStart, null);
 });
 
 test("Codex gets the time to stop in good order", () => {

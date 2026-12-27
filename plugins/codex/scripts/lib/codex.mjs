@@ -19,12 +19,14 @@
  *   onProgress: ProgressReporter | null
  * }} TurnCaptureState
  */
+import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { CodexAppServerClient } from "./app-server.mjs";
 import { readOutput } from "./process.mjs";
 
 const SERVICE_NAME = "claude_code_codex_plugin";
+const PERMISSIONS = "read-only-review";
 const ACCOUNT_ANSWER_TIMEOUT_MS = 3000;
 // The errors that mean the account or its budget has no usage left.
 export const USAGE_LIMIT_ERRORS = new Set([
@@ -45,20 +47,26 @@ function cleanCodexStderr(stderr) {
 }
 
 /**
- * The settings of the user without MCP servers, apps and plugins. Their tools run outside the
- * sandbox, so one that those settings approve beforehand can write; and every review would start
- * all the servers.
+ * The settings of the user, for a review that can only read.
+ * MCP servers, apps and plugins are off: their tools run outside the sandbox, so one that the
+ * settings approve beforehand can write; and every review would start all the servers.
+ * The login of Codex cannot be read. With a file that is denied, Codex also keeps a command in the
+ * sandbox that a rule allows; without one, such a command can write.
  *
  * @param {CodexAppServerClient} client
  * @returns {Promise<ThreadStartParams["config"]>}
  */
-async function readReviewConfig(client, cwd) {
+async function readReviewConfig(client, cwd, codexHome) {
   const { config } = await client.request("config/read", { cwd, includeLayers: false });
   const servers = Object.keys(config.mcp_servers ?? {});
   return {
     "features.apps": false,
     "features.plugins": false,
-    mcp_servers: Object.fromEntries(servers.map((name) => [name, { enabled: false }]))
+    mcp_servers: Object.fromEntries(servers.map((name) => [name, { enabled: false }])),
+    default_permissions: PERMISSIONS,
+    permissions: {
+      [PERMISSIONS]: { extends: ":read-only", filesystem: { [path.join(codexHome, "auth.json")]: "deny" } }
+    }
   };
 }
 
@@ -69,7 +77,6 @@ function buildThreadParams(cwd, model, config) {
     config,
     model: model ?? null,
     approvalPolicy: "never",
-    sandbox: "read-only",
     serviceName: SERVICE_NAME,
     ephemeral: true
   };
@@ -312,8 +319,8 @@ export async function runReviewTurn(cwd, options) {
   const client = new CodexAppServerClient(cwd);
   let result;
   try {
-    await client.initialize();
-    result = await review(client, cwd, options);
+    const { codexHome } = await client.initialize();
+    result = await review(client, cwd, codexHome, options);
   } finally {
     await client.close();
   }
@@ -321,7 +328,7 @@ export async function runReviewTurn(cwd, options) {
   return { ...result, stderr: cleanCodexStderr(client.stderr) };
 }
 
-async function review(client, cwd, options) {
+async function review(client, cwd, codexHome, options) {
   const usage = await askAboutAccount(client, "account/rateLimits/read", undefined);
   // Without a login Codex refuses that question, and with a provider of its own as well.
   const login = usage ? null : await askAboutAccount(client, "account/read", {});
@@ -343,10 +350,14 @@ async function review(client, cwd, options) {
   }
 
   emitProgress(options.onProgress, "Starting Codex review thread.");
-  const { thread, model, reasoningEffort } = await client.request(
+  const { thread, model, reasoningEffort, activePermissionProfile } = await client.request(
     "thread/start",
-    buildThreadParams(cwd, options.model, await readReviewConfig(client, cwd))
+    buildThreadParams(cwd, options.model, await readReviewConfig(client, cwd, codexHome))
   );
+  // A Codex that does not know the profile goes by the settings of the user, which can allow everything.
+  if (activePermissionProfile?.id !== PERMISSIONS) {
+    throw new Error("Codex did not take over the read-only permissions of the review. Update the Codex CLI.");
+  }
   const threadId = thread.id;
   emitProgress(options.onProgress, `Thread ready (${threadId}).`);
 

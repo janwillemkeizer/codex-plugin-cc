@@ -66,9 +66,9 @@ Codex uses your own settings, such as the model and the reasoning effort, but wi
 and plugins. Their tools run outside the read-only sandbox, and a tool that your settings approve
 beforehand could change something during a review.
 
-One way past the sandbox is left: Codex runs a command outside it when a rule of yours allows that
-command, in `~/.codex/rules` or in `.codex/rules` of a repository you marked as trusted. The app-server has
-no switch that leaves those rules out. Keep such rules to commands that only read.
+The review runs with permissions of its own: commands can read and not write, also when a Codex rule
+allows them (`~/.codex/rules`, or `.codex/rules` in a repository you trust), and they cannot read
+`auth.json`, the login of Codex. A Codex that does not take over these permissions gets no review to do.
 
 The review prompt is `plugins/codex/prompts/adversarial-review.md`; the shape of the answer is
 `plugins/codex/schemas/review-output.schema.json`.

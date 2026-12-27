@@ -169,8 +169,9 @@ export class CodexAppServerClient {
       this.handleLine(line);
     });
 
-    await this.request("initialize", { clientInfo: CLIENT_INFO, capabilities: CAPABILITIES });
+    const answer = await this.request("initialize", { clientInfo: CLIENT_INFO, capabilities: CAPABILITIES });
     this.sendMessage({ method: "initialized", params: {} });
+    return answer;
   }
 
   async close() {

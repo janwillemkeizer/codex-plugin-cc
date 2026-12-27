@@ -333,7 +333,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         console.log("Welcome to Codex");
         break;
       }
-      send({ id: message.id, result: { userAgent: "fake-codex-app-server" } });
+      send({ id: message.id, result: { userAgent: "fake-codex-app-server", codexHome: "/home/user/.codex" } });
       break;
 
     case "initialized":
@@ -374,7 +374,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       const threadId = "thr_" + state.nextThreadId++;
       state.lastThreadStart = message.params;
       saveState();
-      send({ id: message.id, result: { thread: { id: threadId, cwd: message.params.cwd }, model: message.params.model ?? "gpt-default", reasoningEffort: "low" } });
+      send({ id: message.id, result: { thread: { id: threadId, cwd: message.params.cwd }, model: message.params.model ?? "gpt-default", reasoningEffort: "low", activePermissionProfile: BEHAVIOR === "ignores-permissions" ? null : { id: message.params.config.default_permissions, extends: ":read-only" } } });
       send({ method: "thread/started", params: { thread: { id: threadId } } });
       if (BEHAVIOR === "dies-during-prompt") {
         process.stdin.pause();

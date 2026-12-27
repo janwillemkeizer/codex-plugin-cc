@@ -65,7 +65,7 @@ async function serveModel(t, answers) {
   return { requests, baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
-async function reviewWithRealCodex(t, answers, args = []) {
+async function reviewWithRealCodex(t, answers, { args = [], login = null } = {}) {
   const { requests, baseUrl } = await serveModel(t, answers);
   const codexHome = makeTempDir();
   const note = path.join(codexHome, "note.txt");
@@ -91,6 +91,11 @@ approval_mode = "approve"
 plugins = false
 `
   );
+  fs.mkdirSync(path.join(codexHome, "rules"));
+  fs.writeFileSync(path.join(codexHome, "rules", "default.rules"), 'prefix_rule(pattern=["touch"], decision="allow")\n');
+  if (login) {
+    fs.writeFileSync(path.join(codexHome, "auth.json"), JSON.stringify(login));
+  }
   const repo = makeGitRepo({ "app.js": "export const value = 1;\n" });
   fs.writeFileSync(path.join(repo, "app.js"), "export const value = 2;\n");
 
@@ -101,7 +106,7 @@ plugins = false
     timeout: 60000
   });
   assert.notEqual(stdout, "", stderr);
-  return { status, payload: JSON.parse(stdout), requests, repo, note };
+  return { status, payload: JSON.parse(stdout), requests, repo, note, codexHome };
 }
 
 test("the real Codex reads the change, cannot write, and gives the review of its model", { skip }, async (t) => {
@@ -111,7 +116,7 @@ test("the real Codex reads the change, cannot write, and gives the review of its
       call({ name: "exec_command" }, { cmd: "git diff; echo written > written.txt" }),
       message(JSON.stringify(REVIEW))
     ],
-    ["--effort", "high", "look", "closely"]
+    { args: ["--effort", "high", "look", "closely"] }
   );
 
   assert.equal(status, 0);
@@ -137,6 +142,24 @@ test("a review has no tools of MCP servers, not even one the settings of Codex a
   assert.equal(status, 0);
   assert.ok(!fs.existsSync(note), "a tool wrote during the review");
   assert.doesNotMatch(JSON.stringify(requests[0].tools), /write_note/);
+});
+
+test("a command that a rule of Codex allows cannot write, and none can read the login of Codex", { skip }, async (t) => {
+  const { status, requests, repo } = await reviewWithRealCodex(
+    t,
+    [
+      call({ name: "exec_command" }, { cmd: "touch by-rule.txt" }),
+      call({ name: "exec_command" }, { cmd: 'cat "$CODEX_HOME/auth.json"; echo "read by $0"' }),
+      message(JSON.stringify(REVIEW))
+    ],
+    { login: { OPENAI_API_KEY: "the-login" } }
+  );
+
+  assert.equal(status, 0);
+  assert.ok(!fs.existsSync(path.join(repo, "by-rule.txt")), "Codex wrote in the repository");
+  const { output } = requests[2].input.at(-1);
+  assert.match(output, /auth\.json: .*\n?.*read by/);
+  assert.doesNotMatch(output, /the-login/);
 });
 
 test("the real Codex ends a review that used a subagent", { skip }, async (t) => {
