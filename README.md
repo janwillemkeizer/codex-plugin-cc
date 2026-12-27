@@ -31,7 +31,7 @@ node plugins/codex/scripts/codex-companion.mjs adversarial-review --json --base 
 | `--model <model>` | The Codex model for this review. |
 | `--effort <effort>` | The reasoning effort for this review, such as `low`, `medium` or `high`; the model decides which it knows. Without it Codex uses `model_reasoning_effort` of its own configuration. |
 | `--cwd <dir>` | The repository to review. |
-| `--json` | Print the payload as JSON. `result` holds `verdict` (`approve` or `needs-attention`), `summary`, `findings` and `next_steps`; `usageLimitReached` tells whether Codex had no usage left. |
+| `--json` | Print the payload as JSON. `result` holds `verdict` (`approve` or `needs-attention`), `summary`, `findings` and `next_steps`; `usageLimitReached` tells whether Codex had no usage left; `codex.model` and `codex.effort` name what did the review. |
 
 With `--arguments-from-stdin` as its only argument the companion reads the options and the focus text
 from stdin. The slash command uses it, so a backtick, a `$` or a quote in the focus text reaches Codex

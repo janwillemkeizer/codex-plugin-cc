@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { renderReviewResult } from "../plugins/codex/scripts/lib/render.mjs";
 
-const META = { reviewLabel: "Adversarial Review", targetLabel: "working tree diff" };
+const META = { reviewLabel: "Adversarial Review", targetLabel: "working tree diff", model: "gpt-test", effort: "low" };
 const COMPLETE = { verdict: "approve", summary: "Looks fine.", findings: [], next_steps: [] };
 
 function render(parsed, meta = META) {
@@ -33,6 +33,7 @@ test("a review is rendered with the worst finding first, each with its place and
     `# Codex Adversarial Review
 
 Target: working tree diff
+Model: gpt-test, effort low
 Verdict: needs-attention
 
 Three concerns.
@@ -61,7 +62,7 @@ Reasoning:
 test("a review without findings says so, and leaves out the empty parts", () => {
   assert.equal(
     render(COMPLETE),
-    "# Codex Adversarial Review\n\nTarget: working tree diff\nVerdict: approve\n\nLooks fine.\n\nNo material findings.\n"
+    "# Codex Adversarial Review\n\nTarget: working tree diff\nModel: gpt-test, effort low\nVerdict: approve\n\nLooks fine.\n\nNo material findings.\n"
   );
 });
 
@@ -126,4 +127,8 @@ Reasoning:
 `
   );
   assert.match(renderReviewResult({ ...unreadable, rawOutput: "Sorry." }, META), /\n\nRaw final message:\n\n```text\nSorry\.\n```\n$/);
+});
+
+test("a model without a reasoning effort is named alone", () => {
+  assert.match(render(COMPLETE, { ...META, effort: null }), /\nModel: gpt-test\nVerdict: approve\n/);
 });

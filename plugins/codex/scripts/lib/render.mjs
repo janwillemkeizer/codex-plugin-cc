@@ -113,6 +113,7 @@ export function renderReviewResult(parsedResult, meta) {
     `# Codex ${meta.reviewLabel}`,
     "",
     `Target: ${meta.targetLabel}`,
+    `Model: ${meta.model}${meta.effort ? `, effort ${meta.effort}` : ""}`,
     `Verdict: ${data.verdict}`,
     "",
     data.summary,

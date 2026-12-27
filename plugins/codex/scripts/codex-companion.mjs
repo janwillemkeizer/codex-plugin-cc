@@ -119,6 +119,8 @@ async function handleAdversarialReview(argv) {
       },
       codex: {
         status: result.status,
+        model: result.model,
+        effort: result.effort,
         stderr: result.stderr,
         stdout: result.finalMessage,
         reasoning: result.reasoningSummary
@@ -140,6 +142,8 @@ async function handleAdversarialReview(argv) {
       : renderReviewResult(parsed, {
           reviewLabel: REVIEW_NAME,
           targetLabel: target.label,
+          model: result.model,
+          effort: result.effort,
           reasoningSummary: result.reasoningSummary
         });
     // The result is on screen before an update starts.

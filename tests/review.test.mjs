@@ -620,3 +620,20 @@ for (const [title, behavior, parseError, rawOutput] of [
     assert.ok(plain.stdout.includes(rawOutput), plain.stdout);
   });
 }
+
+for (const [title, behavior, args, model, effort] of [
+  ["the ones Codex is configured with", undefined, [], "gpt-default", "low"],
+  ["the ones asked for", undefined, ["--model", "gpt-test", "--effort", "high"], "gpt-test", "high"],
+  ["the model Codex switched to", "other-model", [], "gpt-other", "low"]
+]) {
+  test(`the review names its model and effort: ${title}`, () => {
+    const { repo, env } = makeRepoWithChange(behavior);
+
+    const json = run("node", [SCRIPT, "adversarial-review", "--json", ...args], { cwd: repo, env });
+    const plain = run("node", [SCRIPT, "adversarial-review", ...args], { cwd: repo, env });
+
+    const { codex } = JSON.parse(json.stdout);
+    assert.deepEqual([codex.model, codex.effort], [model, effort]);
+    assert.ok(plain.stdout.includes(`\nTarget: working tree diff\nModel: ${model}, effort ${effort}\nVerdict: `), plain.stdout);
+  });
+}

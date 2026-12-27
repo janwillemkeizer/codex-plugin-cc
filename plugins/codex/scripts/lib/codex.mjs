@@ -18,6 +18,7 @@
  *   pendingCollaborations: Set<string>,
  *   activeSubagentTurns: Set<string>,
  *   completionTimer: ReturnType<typeof setTimeout> | null,
+ *   model: string,
  *   answer: string,
  *   lastNote: string,
  *   reasoningSummary: string[],
@@ -144,7 +145,7 @@ function describeCompletedItem(state, item) {
 }
 
 /** @returns {TurnCaptureState} */
-function createTurnCaptureState(threadId, onProgress) {
+function createTurnCaptureState(threadId, model, onProgress) {
   let resolveCompletion;
   const completion = new Promise((resolve) => {
     resolveCompletion = resolve;
@@ -162,6 +163,7 @@ function createTurnCaptureState(threadId, onProgress) {
     pendingCollaborations: new Set(),
     activeSubagentTurns: new Set(),
     completionTimer: null,
+    model,
     answer: "",
     lastNote: "",
     reasoningSummary: [],
@@ -275,6 +277,9 @@ function applyTurnNotification(state, message) {
       recordItem(state, message.params.item, "completed", message.params.threadId);
       emitProgress(state.onProgress, describeCompletedItem(state, message.params.item));
       break;
+    case "model/rerouted":
+      state.model = message.params.toModel;
+      break;
     case "error":
       state.error = message.params.error;
       emitProgress(state.onProgress, `Codex error: ${message.params.error.message}`);
@@ -301,8 +306,8 @@ function applyTurnNotification(state, message) {
  * Starts the turn and follows its notifications until it completes. Notifications that arrive
  * before the start request answers wait in a buffer: only that answer names the turn they belong to.
  */
-async function captureTurn(client, threadId, startRequest, onProgress) {
-  const state = createTurnCaptureState(threadId, onProgress);
+async function captureTurn(client, { threadId, model }, startRequest, onProgress) {
+  const state = createTurnCaptureState(threadId, model, onProgress);
   /** @type {AppServerNotification[]} */
   const buffered = [];
 
@@ -407,6 +412,8 @@ async function review(client, cwd, options) {
     return {
       status: 1,
       threadId: null,
+      model: null,
+      effort: null,
       finalMessage: "",
       reasoningSummary: [],
       errorMessage: usageLimit,
@@ -415,13 +422,13 @@ async function review(client, cwd, options) {
   }
 
   emitProgress(options.onProgress, "Starting Codex review thread.");
-  const response = await client.request("thread/start", buildThreadParams(cwd, options.model));
-  const threadId = response.thread.id;
+  const { thread, model, reasoningEffort } = await client.request("thread/start", buildThreadParams(cwd, options.model));
+  const threadId = thread.id;
   emitProgress(options.onProgress, `Thread ready (${threadId}).`);
 
   const turnState = await captureTurn(
     client,
-    threadId,
+    { threadId, model },
     () =>
       client.request("turn/start", {
         threadId,
@@ -447,6 +454,8 @@ async function review(client, cwd, options) {
   return {
     status: failed ? 1 : 0,
     threadId,
+    model: turnState.model,
+    effort: options.effort ?? reasoningEffort,
     finalMessage: turnState.answer || turnState.lastNote,
     reasoningSummary: turnState.reasoningSummary,
     errorMessage,
