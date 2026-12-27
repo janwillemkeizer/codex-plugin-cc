@@ -42,7 +42,7 @@ test("default branch names with special characters are passed to git literally",
   const context = collectReviewContext(cwd, target);
 
   assert.equal(target.mode, "branch");
-  assert.equal(target.baseRef, branchName);
+  assert.equal(target.baseRef, `origin/${branchName}`);
   assert.match(context.content, /Branch Diff/);
 });
 
@@ -276,3 +276,23 @@ test("a changed image is named and leaves the rest of the diff in place", () => 
   assert.match(content, /Binary files a\/logo\.png and b\/logo\.png differ/);
   assert.ok(content.length < 2000, `the context is ${content.length} characters`);
 });
+
+for (const [title, originHead] of [
+  ["", true],
+  [", also when git does not know its default branch", false],
+  [", also when its default branch is gone", "refs/remotes/origin/old"]
+]) {
+  test(`commits on main that are not pushed are reviewed against origin${title}`, () => {
+    const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+    run("git", ["update-ref", "refs/remotes/origin/main", "main"], { cwd });
+    if (originHead) {
+      run("git", ["symbolic-ref", "refs/remotes/origin/HEAD", originHead === true ? "refs/remotes/origin/main" : originHead], { cwd });
+    }
+    commitFiles(cwd, { "app.js": "console.log('v2');\n" }, "not pushed");
+
+    const target = resolveReviewTarget(cwd, {});
+
+    assert.equal(target.label, "branch diff against origin/main");
+    assert.match(collectReviewContext(cwd, target).content, /\n\+console\.log\('v2'\);/);
+  });
+}

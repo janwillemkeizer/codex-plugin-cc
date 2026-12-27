@@ -67,24 +67,18 @@ export function ensureGitRepository(cwd) {
   return result.stdout.trim();
 }
 
+// What origin has comes first: a local main can be behind it, or hold the very commits to review.
 function detectDefaultBranch(cwd) {
-  const symbolic = git(cwd, ["symbolic-ref", "refs/remotes/origin/HEAD"]);
-  if (symbolic.status === 0) {
-    const remoteHead = symbolic.stdout.trim();
-    if (remoteHead.startsWith("refs/remotes/origin/")) {
-      return remoteHead.replace("refs/remotes/origin/", "");
-    }
+  const remoteHead = git(cwd, ["rev-parse", "--abbrev-ref", "origin/HEAD"]);
+  if (remoteHead.status === 0) {
+    return remoteHead.stdout.trim();
   }
 
-  const candidates = ["main", "master", "trunk"];
-  for (const candidate of candidates) {
-    const local = git(cwd, ["show-ref", "--verify", "--quiet", `refs/heads/${candidate}`]);
-    if (local.status === 0) {
-      return candidate;
-    }
-    const remote = git(cwd, ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${candidate}`]);
-    if (remote.status === 0) {
-      return `origin/${candidate}`;
+  for (const name of ["main", "master", "trunk"]) {
+    for (const [ref, branch] of [[`refs/remotes/origin/${name}`, `origin/${name}`], [`refs/heads/${name}`, name]]) {
+      if (git(cwd, ["show-ref", "--verify", "--quiet", ref]).status === 0) {
+        return branch;
+      }
     }
   }
 
