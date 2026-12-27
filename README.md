@@ -40,9 +40,9 @@ and not the shell.
 `--wait` and `--background` are accepted and change nothing in the companion: the review runs in
 the process that was started.
 
-The exit status is 0 when Codex completed its turn, whatever the verdict, and 1 when there was no
-review: nothing to review, no usage left, or an error, which stands on stderr or in `parseError`. An
-answer that cannot be read as a review also sets `parseError`, with exit status 0.
+The exit status is 0 when there is a review, whatever its verdict, and 1 when there is none: nothing to
+review, no usage left, an answer that is no review, or an error. The reason stands on stderr or in
+`parseError`.
 
 ## What Codex gets
 

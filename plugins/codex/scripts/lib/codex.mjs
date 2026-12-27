@@ -18,7 +18,8 @@
  *   pendingCollaborations: Set<string>,
  *   activeSubagentTurns: Set<string>,
  *   completionTimer: ReturnType<typeof setTimeout> | null,
- *   lastAgentMessage: string,
+ *   answer: string,
+ *   lastNote: string,
  *   reasoningSummary: string[],
  *   error: { message: string, codexErrorInfo?: unknown } | null,
  *   onProgress: ProgressReporter | null
@@ -161,7 +162,8 @@ function createTurnCaptureState(threadId, onProgress) {
     pendingCollaborations: new Set(),
     activeSubagentTurns: new Set(),
     completionTimer: null,
-    lastAgentMessage: "",
+    answer: "",
+    lastNote: "",
     reasoningSummary: [],
     error: null,
     onProgress
@@ -227,7 +229,11 @@ function recordItem(state, item, lifecycle, threadId) {
   }
 
   if (item.type === "agentMessage" && item.text && onMainThread) {
-    state.lastAgentMessage = item.text;
+    if (item.phase === "commentary") {
+      state.lastNote = item.text;
+      return;
+    }
+    state.answer = item.text;
     if (lifecycle === "completed" && item.phase === "final_answer") {
       state.finalAnswerSeen = true;
       scheduleInferredCompletion(state);
@@ -427,9 +433,13 @@ async function review(client, cwd, options) {
     options.onProgress
   );
 
-  const failed = turnState.finalStatus !== "completed";
+  const completed = turnState.finalStatus === "completed";
+  const failed = !completed || !turnState.answer;
   const usageLimitReached = failed && USAGE_LIMIT_ERRORS.has(/** @type {string} */ (turnState.error?.codexErrorInfo));
   let errorMessage = turnState.error?.message ?? null;
+  if (completed && failed) {
+    errorMessage = "Codex ended its turn without a review.";
+  }
   if (usageLimitReached && !/usage limit/i.test(errorMessage)) {
     errorMessage = `Codex usage limit reached: ${errorMessage}`;
   }
@@ -437,7 +447,7 @@ async function review(client, cwd, options) {
   return {
     status: failed ? 1 : 0,
     threadId,
-    finalMessage: turnState.lastAgentMessage,
+    finalMessage: turnState.answer || turnState.lastNote,
     reasoningSummary: turnState.reasoningSummary,
     errorMessage,
     usageLimitReached

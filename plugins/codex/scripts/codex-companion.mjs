@@ -147,7 +147,8 @@ async function handleAdversarialReview(argv) {
     process.stdout.write(renderMaintenance(readNotices()));
   }
 
-  process.exitCode = result.status;
+  // A caller that reads only the exit status must not take an answer that is no review for one.
+  process.exitCode = parsed.parsed ? result.status : 1;
 }
 
 async function main() {

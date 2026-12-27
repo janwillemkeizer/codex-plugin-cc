@@ -400,6 +400,7 @@ for (const [title, behavior] of [
   ["adversarial review waits for a subagent that is slower than the main thread", "with-slow-subagent"],
   ["messages of another thread or an earlier turn are not taken for the review", "beside-another-turn"],
   ["adversarial review ends when Codex closes its stderr before it exits", "closes-stderr-first"],
+  ["a note after the answer does not take its place", "commentary-after-answer"],
   ["an error Codex retries does not end the review", "retried-error"],
   ["an error on a subagent's thread does not end the review", "subagent-error"]
 ]) {
@@ -597,5 +598,25 @@ for (const [title, args, effort] of [
     const { lastTurnStart } = fakeState(binDir);
     assert.equal(lastTurnStart.effort, effort);
     assert.match(lastTurnStart.prompt, /User focus: look closely\n/);
+  });
+}
+
+for (const [title, behavior, parseError, rawOutput] of [
+  ["ends with a note and no answer", "only-commentary", /^Codex ended its turn without a review\.$/, "Reading the diff first."],
+  ["answers in prose", "answers-in-prose", /is not valid JSON$/, "Looks good to me."]
+]) {
+  test(`a turn that ${title} is no review: exit status 1`, () => {
+    const { repo, env } = makeRepoWithChange(behavior);
+
+    const json = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+    const plain = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+
+    assert.equal(json.status, 1);
+    const payload = JSON.parse(json.stdout);
+    assert.equal(payload.result, null);
+    assert.match(payload.parseError, parseError);
+    assert.equal(payload.rawOutput, rawOutput);
+    assert.equal(plain.status, 1);
+    assert.ok(plain.stdout.includes(rawOutput), plain.stdout);
   });
 }

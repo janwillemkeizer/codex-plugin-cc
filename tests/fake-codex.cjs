@@ -177,6 +177,19 @@ function runPlainTurn(threadId, turnId, payload) {
       sendTurnCompleted(threadId, "turn_earlier", "failed");
       sendTurnCompleted(threadId, turnId);
       break;
+    case "only-commentary":
+      sendMessage(threadId, turnId, "Reading the diff first.", "commentary");
+      sendTurnCompleted(threadId, turnId);
+      break;
+    case "commentary-after-answer":
+      sendMessage(threadId, turnId, payload);
+      sendMessage(threadId, turnId, "That was the review.", "commentary");
+      sendTurnCompleted(threadId, turnId);
+      break;
+    case "answers-in-prose":
+      sendMessage(threadId, turnId, "Looks good to me.");
+      sendTurnCompleted(threadId, turnId);
+      break;
     case "turn-fails":
       sendError(threadId, turnId, true, "stream disconnected");
       sendTurnCompleted(threadId, turnId, "failed");
