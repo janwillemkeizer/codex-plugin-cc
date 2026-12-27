@@ -283,6 +283,32 @@ test("a changed image is named and leaves the rest of the diff in place", () => 
   assert.ok(content.length < 2000, `the context is ${content.length} characters`);
 });
 
+test("a branch review names the uncommitted files it leaves out, and tells Codex how to read the committed ones", () => {
+  const cwd = makeGitRepo({ "app.js": "1\n", "other.js": "1\n" });
+  run("git", ["checkout", "-q", "-b", "feature"], { cwd });
+  commitFiles(cwd, { "app.js": "2\n" }, "change");
+  const tip = run("git", ["rev-parse", "HEAD"], { cwd }).stdout.trim();
+  const read = () => {
+    const target = resolveReviewTarget(cwd, { base: "main" });
+    return { label: target.label, ...collectReviewContext(cwd, target) };
+  };
+
+  const clean = read();
+  fs.writeFileSync(path.join(cwd, "app.js"), "3\n");
+  const one = read();
+  run("git", ["add", "app.js"], { cwd });
+  fs.writeFileSync(path.join(cwd, "app.js"), "4\n");
+  fs.writeFileSync(path.join(cwd, "new.js"), "1\n");
+  const two = read();
+
+  assert.equal(clean.label, "branch diff against main");
+  assert.doesNotMatch(clean.collectionGuidance, /uncommitted/);
+  assert.equal(one.label, "branch diff against main (without 1 uncommitted file)");
+  assert.equal(two.label, "branch diff against main (without 2 uncommitted files)");
+  assert.match(two.collectionGuidance, new RegExp(`uncommitted changes.*git show ${tip}:<path>`));
+  assert.equal(two.content, clean.content);
+});
+
 for (const [title, originHead] of [
   ["", true],
   [", also when git does not know its default branch", false],

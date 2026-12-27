@@ -171,6 +171,14 @@ for (const [title, args, reason] of [
   });
 }
 
+test("a branch without commits names the uncommitted files that are not reviewed", () => {
+  const { review } = makeRepoWithChange();
+
+  const result = review("--base", "main");
+
+  assert.equal(result.stderr, "Nothing to review: the branch diff against main (without 1 uncommitted file) is empty.\n");
+});
+
 for (const [title, name] of [
   ["does not exist", "missing"],
   ["is a file", "src/app.js"]

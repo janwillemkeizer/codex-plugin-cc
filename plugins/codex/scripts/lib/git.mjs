@@ -101,17 +101,12 @@ function getWorkingTreeState(cwd) {
   // A path that ends in a slash is another repository or a worktree of this one: no part of the change.
   const untracked = gitPaths(cwd, ["ls-files", "--others", "--exclude-standard"]).filter((file) => !file.endsWith("/"));
 
-  return {
-    staged,
-    unstaged,
-    untracked,
-    isDirty: staged.length > 0 || unstaged.length > 0 || untracked.length > 0
-  };
+  return { staged, unstaged, untracked, changedFiles: [...new Set([...staged, ...unstaged, ...untracked])].sort() };
 }
 
 export function resolveReviewTarget(cwd, options) {
   const scope = options.scope ?? "auto";
-  const { isDirty } = getWorkingTreeState(cwd);
+  const uncommitted = getWorkingTreeState(cwd).changedFiles.length;
 
   if (!options.base && !["auto", "working-tree", "branch"].includes(scope)) {
     throw new Error(
@@ -120,12 +115,13 @@ export function resolveReviewTarget(cwd, options) {
   }
 
   const explicit = Boolean(options.base) || scope !== "auto";
-  if (!options.base && (scope === "working-tree" || (scope === "auto" && isDirty))) {
+  if (!options.base && (scope === "working-tree" || (scope === "auto" && uncommitted > 0))) {
     return { mode: "working-tree", label: "working tree diff", explicit };
   }
 
   const baseRef = options.base || detectDefaultBranch(cwd);
-  return { mode: "branch", label: `branch diff against ${baseRef}`, baseRef, explicit };
+  const without = uncommitted > 0 ? ` (without ${uncommitted} uncommitted file${uncommitted === 1 ? "" : "s"})` : "";
+  return { mode: "branch", label: `branch diff against ${baseRef}${without}`, baseRef, uncommitted, explicit };
 }
 
 function formatSection(title, body) {
@@ -212,10 +208,13 @@ function collectBranchContext(cwd, { baseRef, currentBranch, mergeBase, commitRa
 }
 
 // The commands name the exact change: Codex cannot tell from the label which commit the branch started from.
-function buildCollectionGuidance(diffs, diffCommands) {
-  return diffs
+function buildCollectionGuidance(diffs, diffCommands, uncommittedOn) {
+  const evidence = diffs
     ? "Use the repository context below as primary evidence."
     : `The repository context below is a lightweight summary. The target diff is the output of ${diffCommands}. Inspect it yourself with read-only git commands before finalizing findings.`;
+  return uncommittedOn
+    ? `${evidence}\nThe files on disk also hold uncommitted changes, which are no part of the target. \`git show ${uncommittedOn}:<path>\` gives a file as it is in the target.`
+    : evidence;
 }
 
 function findMergeBase(cwd, baseRef) {
@@ -238,10 +237,11 @@ export function collectReviewContext(repoRoot, target) {
   let diffs;
   let diffCommands;
   let changedFiles;
+  let uncommittedOn = null;
 
   if (target.mode === "working-tree") {
     const state = getWorkingTreeState(repoRoot);
-    changedFiles = [...new Set([...state.staged, ...state.unstaged, ...state.untracked])].sort();
+    changedFiles = state.changedFiles;
     diffs = readInlineDiffs(repoRoot, changedFiles, [["--cached"], []]);
     diffCommands = `\`git ${DIFF.join(" ")} --cached\` and \`git ${DIFF.join(" ")}\``;
     details = collectWorkingTreeContext(repoRoot, state, changedFiles, diffs);
@@ -251,6 +251,7 @@ export function collectReviewContext(repoRoot, target) {
     // Codex reads the range minutes later, when HEAD can have moved on.
     const tip = gitChecked(repoRoot, ["rev-parse", "HEAD"]).stdout.trim();
     const commitRange = `${mergeBase}..${tip}`;
+    uncommittedOn = target.uncommitted > 0 ? tip : null;
     changedFiles = gitPaths(repoRoot, ["diff", "--name-only", commitRange]);
     diffs = readInlineDiffs(repoRoot, changedFiles, [[commitRange]]);
     diffCommands = `\`git ${DIFF.join(" ")} ${commitRange}\``;
@@ -263,7 +264,7 @@ export function collectReviewContext(repoRoot, target) {
 
   return {
     branch: currentBranch,
-    collectionGuidance: buildCollectionGuidance(diffs, diffCommands),
+    collectionGuidance: buildCollectionGuidance(diffs, diffCommands, uncommittedOn),
     ...details
   };
 }

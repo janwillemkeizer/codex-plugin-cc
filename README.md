@@ -27,7 +27,7 @@ node plugins/codex/scripts/codex-companion.mjs adversarial-review --json --base 
 | Option | Meaning |
 |---|---|
 | `--base <ref>` | Review the branch against this ref. Without it that is the default branch of `origin` as last fetched, or the local one when `origin` has none. |
-| `--scope auto\|working-tree\|branch` | What to review. `auto` takes the working tree when it has changes and the branch otherwise. |
+| `--scope auto\|working-tree\|branch` | What to review. `auto` takes the working tree when it has changes and the branch otherwise. A review of the branch leaves out uncommitted files, and says how many. |
 | `--model <model>` | The Codex model for this review. |
 | `--effort <effort>` | The reasoning effort for this review, such as `low`, `medium` or `high`; the model decides which it knows. Without it Codex uses `model_reasoning_effort` of its own configuration. |
 | `--cwd <dir>` | The repository to review. |
