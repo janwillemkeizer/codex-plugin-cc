@@ -39,6 +39,18 @@ and not the shell.
 `--wait` and `--background` are accepted and change nothing in the companion: the review runs in
 the process that was started.
 
+The exit status is 0 when Codex completed its turn, whatever the verdict, and 1 when there was no
+review: nothing to review, no usage left, or an error, which stands on stderr or in `parseError`. An
+answer that cannot be read as a review also sets `parseError`, with exit status 0.
+
+## What Codex gets
+
+- **The diff:** in the prompt when at most two files changed and it is at most 256 KiB. Otherwise Codex
+  gets the list of files and the exact `git diff` command, and reads the diff itself.
+- **New files that are not staged:** their content, up to 24 KiB per file and 256 KiB in total. Codex is
+  told to read the rest itself. A symlink is sent as the path it points to and a binary file only by name.
+- **Not part of the change:** what git ignores, and another repository or worktree inside this one.
+
 ## How it runs
 
 Each review starts a `codex app-server` of its own as a child process and stops it when the review
