@@ -2,10 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PLUGIN_ROOT = path.join(ROOT, "plugins", "codex");
+import { PLUGIN_ROOT } from "./fake-codex-fixture.mjs";
 
 test("the plugin ships the adversarial review and nothing else", () => {
   const files = fs

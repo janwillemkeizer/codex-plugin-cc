@@ -4,9 +4,8 @@ import http from "node:http";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
 
-import { buildEnv, installFakeCodex, maintenanceConfig, REVIEWED_SHA } from "./fake-codex-fixture.mjs";
+import { PLUGIN_ROOT, REVIEWED_SHA, ROOT, SCRIPT, buildEnv, installFakeCodex, maintenanceConfig } from "./fake-codex-fixture.mjs";
 import { makeGitRepo, makeTempDir, runAsync, waitFor } from "./helpers.mjs";
 import {
   carryOutMaintenance,
@@ -18,8 +17,6 @@ import {
   runShell
 } from "../plugins/codex/scripts/lib/maintenance.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SCRIPT = path.join(ROOT, "plugins", "codex", "scripts", "codex-companion.mjs");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-12-26T12:00:00Z");
 const NEWER_SHA = `bbbbbbb${"2".repeat(33)}`;
@@ -613,7 +610,7 @@ const WRITE_CLI_UPDATE = (binDir, stateDir) =>
   `printf 0.180.0 > "${path.join(binDir, "fake-codex-version")}"; echo codex >> "${path.join(stateDir, "updates.log")}"`;
 const WRITE_PLUGIN_UPDATE = (binDir, stateDir) => `echo plugin >> "${path.join(stateDir, "updates.log")}"`;
 const PLUGIN_VERSION = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "plugins", "codex", ".claude-plugin", "plugin.json"), "utf8")
+  fs.readFileSync(path.join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"), "utf8")
 ).version;
 
 function updatesRun(stateDir) {
@@ -692,7 +689,7 @@ test("a plugin version that Claude Code has installed next to this one is not in
   const { repo, env, stateDir } = makeReviewSetup(base, { mode: "on", pluginUpdate: WRITE_PLUGIN_UPDATE });
   const cache = path.join(makeTempDir(), "cache", "openai-codex", "codex");
   const installed = path.join(cache, PLUGIN_VERSION);
-  fs.cpSync(path.join(ROOT, "plugins", "codex"), installed, {
+  fs.cpSync(PLUGIN_ROOT, installed, {
     recursive: true,
     filter: (source) => !source.includes(".generated")
   });

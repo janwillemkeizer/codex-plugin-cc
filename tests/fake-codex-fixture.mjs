@@ -3,7 +3,12 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { makeGitRepo, makeTempDir, run } from "./helpers.mjs";
+
 const FAKE_CODEX = fileURLToPath(new URL("./fake-codex.cjs", import.meta.url));
+export const ROOT = fileURLToPath(new URL("..", import.meta.url));
+export const PLUGIN_ROOT = path.join(ROOT, "plugins", "codex");
+export const SCRIPT = path.join(PLUGIN_ROOT, "scripts", "codex-companion.mjs");
 
 export function installFakeCodex(binDir, behavior = "review-ok") {
   fs.copyFileSync(FAKE_CODEX, path.join(binDir, "codex"));
@@ -37,4 +42,21 @@ export function buildEnv(binDir) {
     CODEX_PLUGIN_MAINTENANCE_CONFIG: configPath,
     CODEX_PLUGIN_MAINTENANCE_STATE: path.join(binDir, "inert-maintenance-state.json")
   };
+}
+
+/** A repository with a change to review, and `review(...args)` that reviews it with the fake Codex. */
+export function makeRepoWithChange(behavior) {
+  const repo = makeGitRepo({ "src/app.js": "export const value = items[0];\n" });
+  const binDir = makeTempDir();
+  installFakeCodex(binDir, behavior);
+  fs.writeFileSync(path.join(repo, "src", "app.js"), "export const value = items[0].id;\n");
+  const env = buildEnv(binDir);
+  // A review that hangs fails its test: without a limit it would hold up the whole run.
+  const review = (...args) => run("node", [SCRIPT, "adversarial-review", ...args], { cwd: repo, env, timeout: 10000 });
+  return { repo, binDir, env, review };
+}
+
+// What the stand-in for Codex recorded.
+export function fakeState(binDir) {
+  return JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
 }
