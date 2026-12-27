@@ -55,7 +55,10 @@ async function serveModel(t, answers) {
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => server.close());
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
   return { requests, baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
@@ -82,7 +85,8 @@ plugins = false
 
   const { status, stdout, stderr } = await runAsync("node", [SCRIPT, "adversarial-review", "--json", ...args], {
     cwd: repo,
-    env: { ...process.env, CODEX_HOME: codexHome, CODEX_PLUGIN_MAINTENANCE: "off" },
+    // Codex reaches this address through the proxy of the system when there is one, unless told not to.
+    env: { ...process.env, CODEX_HOME: codexHome, CODEX_PLUGIN_MAINTENANCE: "off", NO_PROXY: "127.0.0.1" },
     timeout: 60000
   });
   assert.notEqual(stdout, "", stderr);
