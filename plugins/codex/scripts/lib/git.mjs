@@ -95,7 +95,8 @@ function getCurrentBranch(cwd) {
 function getWorkingTreeState(cwd) {
   const staged = gitPaths(cwd, ["diff", "--cached", "--name-only"]);
   const unstaged = gitPaths(cwd, ["diff", "--name-only"]);
-  const untracked = gitPaths(cwd, ["ls-files", "--others", "--exclude-standard"]);
+  // A path that ends in a slash is another repository or a worktree of this one: no part of the change.
+  const untracked = gitPaths(cwd, ["ls-files", "--others", "--exclude-standard"]).filter((file) => !file.endsWith("/"));
 
   return {
     staged,
@@ -134,9 +135,6 @@ function readUntrackedFile(absolutePath) {
     if (stat.isSymbolicLink()) {
       // Like git: the target can stand outside the repository, and its content is no part of the change.
       return `(symlink to ${fs.readlinkSync(absolutePath)})`;
-    }
-    if (stat.isDirectory()) {
-      return "(skipped: directory)";
     }
     if (stat.size > MAX_UNTRACKED_BYTES) {
       return `(skipped: ${stat.size} bytes exceeds ${MAX_UNTRACKED_BYTES} byte limit)`;

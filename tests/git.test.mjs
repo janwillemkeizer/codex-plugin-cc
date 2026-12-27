@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { collectReviewContext, resolveReviewTarget } from "../plugins/codex/scripts/lib/git.mjs";
-import { commitFiles, initGitRepo, makeGitRepo, makeTempDir, run } from "./helpers.mjs";
+import { commitFiles, makeGitRepo, makeTempDir, run } from "./helpers.mjs";
 
 test("resolveReviewTarget prefers working tree when repo is dirty", () => {
   const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
@@ -77,17 +77,16 @@ test("collectReviewContext keeps inline diffs for tiny adversarial reviews", () 
   assert.match(context.content, /INLINE_MARKER/);
 });
 
-test("collectReviewContext skips untracked directories in working tree review", () => {
+test("a worktree inside the repository is no part of the change", () => {
   const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  run("git", ["checkout", "-q", "-b", "feature"], { cwd });
+  commitFiles(cwd, { "app.js": "console.log('v2');\n" }, "change");
+  run("git", ["worktree", "add", "-q", ".claude/worktrees/other", "-b", "other"], { cwd });
 
-  const nestedRepoDir = path.join(cwd, ".claude", "worktrees", "agent-test");
-  fs.mkdirSync(nestedRepoDir, { recursive: true });
-  initGitRepo(nestedRepoDir);
-
-  const target = resolveReviewTarget(cwd, { scope: "working-tree" });
-  const context = collectReviewContext(cwd, target);
-
-  assert.match(context.content, /### \.claude\/worktrees\/agent-test\/\n\(skipped: directory\)/);
+  assert.equal(resolveReviewTarget(cwd, {}).mode, "branch");
+  const { summary, content } = collectReviewContext(cwd, resolveReviewTarget(cwd, { scope: "working-tree" }));
+  assert.equal(summary, "Reviewing 0 staged, 0 unstaged, and 0 untracked file(s).");
+  assert.match(content, /## Untracked Files\n\n\(none\)/);
 });
 
 test("an untracked symlink is shown as the path it points to, never as what stands there", () => {
