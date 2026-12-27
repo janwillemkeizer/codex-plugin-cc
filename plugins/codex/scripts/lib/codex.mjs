@@ -24,6 +24,8 @@
  *   onProgress: ProgressReporter | null
  * }} TurnCaptureState
  */
+import { setTimeout as delay } from "node:timers/promises";
+
 import { CodexAppServerClient } from "./app-server.mjs";
 import { readOutput } from "./process.mjs";
 
@@ -353,16 +355,13 @@ function describeWindow(window) {
 async function readUsageLimit(client) {
   /** @type {GetAccountRateLimitsResponse} */
   let answer;
-  let timer;
   try {
-    const unanswered = new Promise((resolve) => {
-      timer = setTimeout(resolve, USAGE_ANSWER_TIMEOUT_MS, null);
-    });
-    answer = await Promise.race([client.request("account/rateLimits/read", undefined), unanswered]);
+    answer = await Promise.race([
+      client.request("account/rateLimits/read", undefined),
+      delay(USAGE_ANSWER_TIMEOUT_MS, null, { ref: false })
+    ]);
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
   if (!answer) {
     return null;
