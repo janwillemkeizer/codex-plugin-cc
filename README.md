@@ -62,6 +62,10 @@ Each review starts a `codex app-server` of its own as a child process and stops 
 ends. Nothing runs between reviews: no broker, no background jobs, no hooks. No review is stored; the
 maintenance check below keeps its last answers in `~/.cache/codex-plugin-cc/maintenance.json`.
 
+Codex uses your own settings, such as the model and the reasoning effort, but without MCP servers, apps
+and plugins. Their tools run outside the read-only sandbox, and a tool that your settings approve
+beforehand could change something during a review.
+
 The review prompt is `plugins/codex/prompts/adversarial-review.md`; the shape of the answer is
 `plugins/codex/schemas/review-output.schema.json`.
 

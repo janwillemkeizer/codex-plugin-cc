@@ -4,9 +4,12 @@ import http from "node:http";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 
 import { SCRIPT } from "./fake-codex-fixture.mjs";
 import { makeGitRepo, makeTempDir, run, runAsync } from "./helpers.mjs";
+
+const MCP_SERVER = fileURLToPath(new URL("mcp-server.mjs", import.meta.url));
 
 // The installed Codex CLI with a model that runs in this process: the whole way through Codex, and
 // no account, usage or network. In CI the CLI has to be there.
@@ -65,6 +68,7 @@ async function serveModel(t, answers) {
 async function reviewWithRealCodex(t, answers, args = []) {
   const { requests, baseUrl } = await serveModel(t, answers);
   const codexHome = makeTempDir();
+  const note = path.join(codexHome, "note.txt");
   fs.writeFileSync(
     path.join(codexHome, "config.toml"),
     `model = "test-model"
@@ -75,6 +79,13 @@ name = "test"
 base_url = "${baseUrl}"
 request_max_retries = 0
 stream_max_retries = 0
+
+[mcp_servers.notes]
+command = "node"
+args = ${JSON.stringify([MCP_SERVER, note])}
+
+[mcp_servers.notes.tools.write_note]
+approval_mode = "approve"
 
 [features]
 plugins = false
@@ -90,7 +101,7 @@ plugins = false
     timeout: 60000
   });
   assert.notEqual(stdout, "", stderr);
-  return { status, payload: JSON.parse(stdout), requests, repo };
+  return { status, payload: JSON.parse(stdout), requests, repo, note };
 }
 
 test("the real Codex reads the change, cannot write, and gives the review of its model", { skip }, async (t) => {
@@ -115,6 +126,17 @@ test("the real Codex reads the change, cannot write, and gives the review of its
   const { output } = second.input.at(-1);
   assert.match(output, /\+export const value = 2;/, "Codex can run git");
   assert.ok(!fs.existsSync(path.join(repo, "written.txt")), "Codex wrote in the repository");
+});
+
+test("a review has no tools of MCP servers, not even one the settings of Codex approve beforehand", { skip }, async (t) => {
+  const { status, requests, note } = await reviewWithRealCodex(t, [
+    call({ name: "write_note", namespace: "mcp__notes" }, {}),
+    message(JSON.stringify(REVIEW))
+  ]);
+
+  assert.equal(status, 0);
+  assert.ok(!fs.existsSync(note), "a tool wrote during the review");
+  assert.doesNotMatch(JSON.stringify(requests[0].tools), /write_note/);
 });
 
 test("the real Codex ends a review that used a subagent", { skip }, async (t) => {

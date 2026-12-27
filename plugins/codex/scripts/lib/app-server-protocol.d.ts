@@ -6,6 +6,8 @@ import type {
   ServerNotification
 } from "../../.generated/app-server-types/index.js";
 import type {
+  ConfigReadParams,
+  ConfigReadResponse,
   GetAccountParams,
   GetAccountRateLimitsParams,
   GetAccountRateLimitsResponse,
@@ -25,6 +27,7 @@ export interface AppServerMethodMap {
   initialize: { params: InitializeParams; result: InitializeResponse };
   "account/read": { params: GetAccountParams; result: GetAccountResponse };
   "account/rateLimits/read": { params: GetAccountRateLimitsParams | undefined; result: GetAccountRateLimitsResponse };
+  "config/read": { params: ConfigReadParams; result: ConfigReadResponse };
   "thread/start": { params: ThreadStartParams; result: ThreadStartResponse };
   "turn/start": { params: TurnStartParams; result: TurnStartResponse };
 }

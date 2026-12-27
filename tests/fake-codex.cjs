@@ -362,6 +362,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       }
       break;
 
+    case "config/read":
+      send({ id: message.id, result: { config: { mcp_servers: { docs: { command: "docs" } } }, origins: {} } });
+      break;
+
     case "thread/start": {
       if (BEHAVIOR === "refuses-thread") {
         send({ id: message.id, error: { code: -32600, message: "The model gpt-old is not available." } });

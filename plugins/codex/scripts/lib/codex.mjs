@@ -44,10 +44,29 @@ function cleanCodexStderr(stderr) {
     .join("\n");
 }
 
+/**
+ * The settings of the user without MCP servers, apps and plugins. Their tools run outside the
+ * sandbox, so one that those settings approve beforehand can write; and every review would start
+ * all the servers.
+ *
+ * @param {CodexAppServerClient} client
+ * @returns {Promise<ThreadStartParams["config"]>}
+ */
+async function readReviewConfig(client, cwd) {
+  const { config } = await client.request("config/read", { cwd, includeLayers: false });
+  const servers = Object.keys(config.mcp_servers ?? {});
+  return {
+    "features.apps": false,
+    "features.plugins": false,
+    mcp_servers: Object.fromEntries(servers.map((name) => [name, { enabled: false }]))
+  };
+}
+
 /** @returns {ThreadStartParams} */
-function buildThreadParams(cwd, model) {
+function buildThreadParams(cwd, model, config) {
   return {
     cwd,
+    config,
     model: model ?? null,
     approvalPolicy: "never",
     sandbox: "read-only",
@@ -324,7 +343,10 @@ async function review(client, cwd, options) {
   }
 
   emitProgress(options.onProgress, "Starting Codex review thread.");
-  const { thread, model, reasoningEffort } = await client.request("thread/start", buildThreadParams(cwd, options.model));
+  const { thread, model, reasoningEffort } = await client.request(
+    "thread/start",
+    buildThreadParams(cwd, options.model, await readReviewConfig(client, cwd))
+  );
   const threadId = thread.id;
   emitProgress(options.onProgress, `Thread ready (${threadId}).`);
 

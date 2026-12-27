@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { SCRIPT, fakeState, installFakeCodex, makeRepoWithChange } from "./fake-codex-fixture.mjs";
 import { makeTempDir, processesMentioning, run, waitFor } from "./helpers.mjs";
 
-test("Codex may only read, asks for no permission and keeps no record of the review", () => {
+test("Codex may only read, has no servers, apps or plugins of the user, asks for no permission and keeps no record of the review", () => {
   const { repo, binDir, review } = makeRepoWithChange();
 
   review("--json");
@@ -16,6 +16,7 @@ test("Codex may only read, asks for no permission and keeps no record of the rev
   assert.deepEqual(fakeState(binDir).lastThreadStart, {
     cwd: fs.realpathSync(repo),
     model: null,
+    config: { "features.apps": false, "features.plugins": false, mcp_servers: { docs: { enabled: false } } },
     approvalPolicy: "never",
     sandbox: "read-only",
     serviceName: "claude_code_codex_plugin",
