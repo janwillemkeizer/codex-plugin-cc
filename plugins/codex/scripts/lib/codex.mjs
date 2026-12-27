@@ -8,9 +8,6 @@
  * @typedef {(message: string) => void} ProgressReporter
  * @typedef {{
  *   threadId: string,
- *   threadIds: Set<string>,
- *   threadTurnIds: Map<string, string>,
- *   threadLabels: Map<string, string>,
  *   completion: Promise<TurnCaptureState>,
  *   resolveCompletion: (state: TurnCaptureState) => void,
  *   finalStatus: Turn["status"] | null,
@@ -86,20 +83,8 @@ function emitProgress(onProgress, message) {
   }
 }
 
-function registerThread(state, threadId, label) {
-  state.threadIds.add(threadId);
-  if (label) {
-    state.threadLabels.set(threadId, label);
-  }
-}
-
-function describeSubagents(state, item) {
-  // The main thread goes by its id, also when it has a name.
-  return item.receiverThreadIds.map((id) => (id === state.threadId ? id : (state.threadLabels.get(id) ?? id)));
-}
-
 /** @param {ThreadItem} item */
-function describeStartedItem(state, item) {
+function describeStartedItem(item) {
   switch (item.type) {
     case "commandExecution":
       return `Running command: ${shorten(item.command)}`;
@@ -107,12 +92,8 @@ function describeStartedItem(state, item) {
       return `Calling ${item.server}/${item.tool}.`;
     case "dynamicToolCall":
       return `Running tool: ${item.tool}.`;
-    case "collabAgentToolCall": {
-      const subagents = describeSubagents(state, item);
-      return subagents.length > 0
-        ? `Starting subagent ${subagents.join(", ")} via collaboration tool: ${item.tool}.`
-        : `Starting collaboration tool: ${item.tool}.`;
-    }
+    case "collabAgentToolCall":
+      return `Running subagent tool: ${item.tool}.`;
     case "webSearch":
       return `Searching: ${shorten(item.query)}`;
     default:
@@ -121,7 +102,7 @@ function describeStartedItem(state, item) {
 }
 
 /** @param {ThreadItem} item */
-function describeCompletedItem(state, item) {
+function describeCompletedItem(item) {
   switch (item.type) {
     case "commandExecution":
       return `Command ${item.status}: ${shorten(item.command)} (exit ${item.exitCode ?? "?"})`;
@@ -129,12 +110,8 @@ function describeCompletedItem(state, item) {
       return `Tool ${item.server}/${item.tool} ${item.status}.`;
     case "dynamicToolCall":
       return `Tool ${item.tool} ${item.status}.`;
-    case "collabAgentToolCall": {
-      const subagents = describeSubagents(state, item);
-      return subagents.length > 0
-        ? `Subagent ${subagents.join(", ")} ${item.status}.`
-        : `Collaboration tool ${item.tool} ${item.status}.`;
-    }
+    case "collabAgentToolCall":
+      return `Subagent tool ${item.tool} ${item.status}.`;
     default:
       return null;
   }
@@ -149,9 +126,6 @@ function createTurnCaptureState(threadId, model, onProgress) {
 
   return {
     threadId,
-    threadIds: new Set([threadId]),
-    threadTurnIds: new Map(),
-    threadLabels: new Map(),
     completion,
     resolveCompletion,
     finalStatus: null,
@@ -173,111 +147,80 @@ function completeTurn(state, status) {
   state.resolveCompletion(state);
 }
 
-function belongsToTurn(state, { params }) {
-  const trackedTurnId = state.threadTurnIds.get(params.threadId);
-  const turnId = params.turnId ?? params.turn?.id ?? trackedTurnId;
-  return state.threadIds.has(params.threadId) && (!trackedTurnId || turnId === trackedTurnId);
-}
-
 /** @param {ThreadItem} item */
-function recordItem(state, item, lifecycle, threadId) {
-  const onMainThread = threadId === state.threadId;
-
-  if (item.type === "collabAgentToolCall") {
-    for (const receiverThreadId of item.receiverThreadIds) {
-      registerThread(state, receiverThreadId);
-    }
-    return;
-  }
-
-  if (item.type === "agentMessage" && item.text && onMainThread) {
+function recordItem(state, item) {
+  if (item.type === "agentMessage" && item.text) {
     // A question that does not wait for its answer has the phase of a final answer.
     if (item.phase === "commentary" || item.delivery === "async") {
       state.lastNote = item.text;
-      return;
+    } else {
+      state.answer = item.text;
     }
-    state.answer = item.text;
-    return;
   }
 
-  if (item.type === "reasoning" && lifecycle === "completed") {
+  if (item.type === "reasoning") {
     const sections = item.summary.map(collapseWhitespace).filter(Boolean);
     state.reasoningSummary = [...new Set([...state.reasoningSummary, ...sections])];
   }
 }
 
-/** @param {AppServerNotification} message */
+/**
+ * The app-server runs for this review alone: what is not of the main thread is of a subagent, and
+ * shows only as progress.
+ *
+ * @param {AppServerNotification} message
+ */
 function applyTurnNotification(state, message) {
+  const report = (line) => emitProgress(state.onProgress, line);
+  const onMainThread = "threadId" in message.params && message.params.threadId === state.threadId;
+
   switch (message.method) {
-    case "thread/started":
-      registerThread(
-        state,
-        message.params.thread.id,
-        message.params.thread.name ?? message.params.thread.agentNickname ?? message.params.thread.agentRole
-      );
-      break;
-    case "thread/name/updated":
-      registerThread(state, message.params.threadId, message.params.threadName);
-      break;
     case "turn/started":
-      state.threadTurnIds.set(message.params.threadId, message.params.turn.id);
-      emitProgress(state.onProgress, `Turn started (${message.params.turn.id}).`);
+      report(`Turn started (${message.params.turn.id}).`);
       break;
     case "item/started":
-      recordItem(state, message.params.item, "started", message.params.threadId);
-      emitProgress(state.onProgress, describeStartedItem(state, message.params.item));
+      report(describeStartedItem(message.params.item));
       break;
     case "item/completed":
-      recordItem(state, message.params.item, "completed", message.params.threadId);
-      emitProgress(state.onProgress, describeCompletedItem(state, message.params.item));
+      if (onMainThread) {
+        recordItem(state, message.params.item);
+      }
+      report(describeCompletedItem(message.params.item));
       break;
     case "model/rerouted":
-      state.model = message.params.toModel;
+      if (onMainThread) {
+        state.model = message.params.toModel;
+      }
       break;
     case "error":
-      state.error = message.params.error;
-      emitProgress(state.onProgress, `Codex error: ${message.params.error.message}`);
-      // An error Codex will not retry ends the main turn: waiting for its completion gains nothing.
-      if (message.params.willRetry === false && message.params.threadId === state.threadId) {
-        completeTurn(state, "failed");
+      report(`Codex error: ${message.params.error.message}`);
+      if (onMainThread) {
+        state.error = message.params.error;
+        // An error Codex will not retry ends the turn: waiting for its completion gains nothing.
+        if (!message.params.willRetry) {
+          completeTurn(state, "failed");
+        }
       }
       break;
     case "turn/completed":
-      if (message.params.threadId !== state.threadId) {
-        break;
+      if (onMainThread) {
+        report(`Turn ${message.params.turn.status}.`);
+        state.error = message.params.turn.error ?? state.error;
+        completeTurn(state, message.params.turn.status);
       }
-      emitProgress(state.onProgress, `Turn ${message.params.turn.status}.`);
-      state.error = message.params.turn.error ?? state.error;
-      completeTurn(state, message.params.turn.status);
       break;
     default:
       break;
   }
 }
 
-/**
- * Starts the turn and follows its notifications until it completes. Notifications that arrive
- * before the start request answers wait in a buffer: only that answer names the turn they belong to.
- */
+/** Starts the turn and follows its notifications until it completes. */
 async function captureTurn(client, { threadId, model }, startRequest, onProgress) {
   const state = createTurnCaptureState(threadId, model, onProgress);
-  /** @type {AppServerNotification[]} */
-  const buffered = [];
-
-  const apply = (message) => {
-    if (message.method === "thread/started" || message.method === "thread/name/updated" || belongsToTurn(state, message)) {
-      applyTurnNotification(state, message);
-    }
-  };
-
-  client.setNotificationHandler((message) => buffered.push(message));
+  client.setNotificationHandler((message) => applyTurnNotification(state, message));
 
   try {
-    const { turn } = await startRequest();
-    state.threadTurnIds.set(threadId, turn.id);
-    buffered.forEach(apply);
-    client.setNotificationHandler(apply);
-
+    await startRequest();
     // An app-server that exits mid-turn sends no completion: its exit ends the wait.
     const exited = client.exitPromise.then((error) => {
       throw error ?? new Error("codex app-server exited before the turn completed.");

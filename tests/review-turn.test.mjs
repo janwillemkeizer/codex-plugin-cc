@@ -44,12 +44,12 @@ for (const [subject, behavior, lines] of [
     ]
   ],
   [
-    "a subagent by its name",
+    "the work of a subagent",
     "with-subagent",
     [
-      "Starting subagent design-challenger via collaboration tool: wait.",
+      "Running subagent tool: wait.",
       "Turn started (turn_2).",
-      "Subagent design-challenger completed.",
+      "Subagent tool wait completed.",
       "Turn completed."
     ]
   ]
@@ -163,7 +163,7 @@ for (const [title, behavior] of [
   ["adversarial review completes when Codex uses a subagent", "with-subagent"],
   ["adversarial review completes when a subagent ends after the final answer", "with-late-subagent-message"],
   ["adversarial review waits for a subagent that is slower than the main thread", "with-slow-subagent"],
-  ["messages of another thread or an earlier turn are not taken for the review", "beside-another-turn"],
+  ["messages of another thread are not taken for the review", "beside-another-thread"],
   ["adversarial review ends when Codex closes its stderr before it exits", "closes-stderr-first"],
   ["a note after the answer does not take its place", "commentary-after-answer"],
   ["a question of Codex that waits for no answer does not end the review", "async-question"],
@@ -215,7 +215,8 @@ for (const [title, behavior, parseError, rawOutput] of [
 for (const [title, behavior, args, model, effort] of [
   ["the ones Codex is configured with", undefined, [], "gpt-default", "low"],
   ["the ones asked for", undefined, ["--model", "gpt-test", "--effort", "high"], "gpt-test", "high"],
-  ["the model Codex switched to", "other-model", [], "gpt-other", "low"]
+  ["the model Codex switched to", "other-model", [], "gpt-other", "low"],
+  ["not the model a subagent switched to", "with-subagent", [], "gpt-default", "low"]
 ]) {
   test(`the review names its model and effort: ${title}`, () => {
     const { review } = makeRepoWithChange(behavior);

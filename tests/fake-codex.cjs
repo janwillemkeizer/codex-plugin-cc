@@ -84,6 +84,11 @@ function sendAsyncQuestion(threadId, turnId) {
   sendItem("completed", threadId, turnId, item);
 }
 
+function sendRerouted(threadId, turnId) {
+  const params = { threadId, turnId, fromModel: "gpt-default", toModel: "gpt-other", reason: "highRiskCyberActivity" };
+  send({ method: "model/rerouted", params });
+}
+
 function sendError(threadId, turnId, willRetry, message, codexErrorInfo = "other") {
   send({ method: "error", params: { threadId, turnId, willRetry, error: { message, codexErrorInfo } } });
 }
@@ -112,13 +117,13 @@ function collabToolCall(lifecycle, threadId, turnId, subThreadId) {
 }
 
 function runSubagentTurn(threadId, turnId, subThreadId, subTurnId, payload) {
-  send({ method: "thread/started", params: { thread: { id: subThreadId, name: "design-challenger" } } });
   sendTurnStarted(threadId, turnId);
   send(collabToolCall("started", threadId, turnId, subThreadId));
   if (BEHAVIOR === "with-late-subagent-message") {
     sendMessage(threadId, turnId, payload);
   }
   sendTurnStarted(subThreadId, subTurnId);
+  sendRerouted(subThreadId, subTurnId);
   sendMessage(subThreadId, subTurnId, "The design assumes retries are harmless.", "analysis");
   if (BEHAVIOR === "subagent-error") {
     sendError(subThreadId, subTurnId, false, "subagent stream dropped");
@@ -172,12 +177,10 @@ function runPlainTurn(threadId, turnId, payload) {
       sendItem("started", threadId, turnId, { type: "webSearch", query: "node  epipe" });
       answer();
       break;
-    case "beside-another-turn":
+    case "beside-another-thread":
       sendMessage(threadId, turnId, payload);
       sendMessage("thr_other", "turn_other", "Of another thread.");
       sendTurnCompleted("thr_other", "turn_other", "failed");
-      sendMessage(threadId, "turn_earlier", "Of an earlier turn.");
-      sendTurnCompleted(threadId, "turn_earlier", "failed");
       sendTurnCompleted(threadId, turnId);
       break;
     case "only-commentary":
@@ -204,7 +207,7 @@ function runPlainTurn(threadId, turnId, payload) {
       sendTurnCompleted(threadId, turnId);
       break;
     case "other-model":
-      send({ method: "model/rerouted", params: { threadId, turnId, fromModel: "gpt-default", toModel: "gpt-other", reason: "highRiskCyberActivity" } });
+      sendRerouted(threadId, turnId);
       answer();
       break;
     // Codex names the reason in the turn itself: no error notification comes before it.

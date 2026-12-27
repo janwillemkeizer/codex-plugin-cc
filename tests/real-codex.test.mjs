@@ -21,12 +21,22 @@ const REVIEW = {
   next_steps: []
 };
 
-/** Serves the Responses API: request number n gets `answers[n]`, and what was asked is in `requests`. */
+const message = (text) => ({ type: "message", id: "msg_1", role: "assistant", content: [{ type: "output_text", text }] });
+const call = (tool, args) => ({ type: "function_call", id: "fc_1", call_id: "call_1", arguments: JSON.stringify(args), ...tool });
+
+/**
+ * Serves the Responses API: request number n of the review gets `answers[n]`, and what was asked is
+ * in `requests`. A subagent does not have the prompt of the review, and gets an answer of its own.
+ */
 async function serveModel(t, answers) {
   const requests = [];
   const server = http.createServer(async (request, response) => {
-    requests.push(JSON.parse(Buffer.concat(await request.toArray()).toString("utf8")));
-    const answer = answers[requests.length - 1];
+    const body = JSON.parse(Buffer.concat(await request.toArray()).toString("utf8"));
+    const ofReview = JSON.stringify(body.input).includes("adversarial software review");
+    if (ofReview) {
+      requests.push(body);
+    }
+    const answer = ofReview ? answers[requests.length - 1] : message("Of the subagent.");
     if (answer.status) {
       response.writeHead(answer.status, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: answer.error }));
@@ -83,14 +93,8 @@ test("the real Codex reads the change, cannot write, and gives the review of its
   const { status, payload, requests, repo } = await reviewWithRealCodex(
     t,
     [
-      {
-        type: "function_call",
-        id: "fc_1",
-        call_id: "call_1",
-        name: "exec_command",
-        arguments: JSON.stringify({ cmd: "git diff; echo written > written.txt" })
-      },
-      { type: "message", id: "msg_1", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(REVIEW) }] }
+      call({ name: "exec_command" }, { cmd: "git diff; echo written > written.txt" }),
+      message(JSON.stringify(REVIEW))
     ],
     ["--effort", "high", "look", "closely"]
   );
@@ -107,6 +111,17 @@ test("the real Codex reads the change, cannot write, and gives the review of its
   const { output } = second.input.at(-1);
   assert.match(output, /\+export const value = 2;/, "Codex can run git");
   assert.ok(!fs.existsSync(path.join(repo, "written.txt")), "Codex wrote in the repository");
+});
+
+test("the real Codex ends a review that used a subagent", { skip }, async (t) => {
+  const { status, payload, requests } = await reviewWithRealCodex(t, [
+    call({ name: "spawn_agent", namespace: "multi_agent_v1" }, { message: "Look at the tests." }),
+    message(JSON.stringify(REVIEW))
+  ]);
+
+  assert.equal(status, 0);
+  assert.deepEqual(payload.result, REVIEW);
+  assert.match(requests[1].input.at(-1).output, /agent_id/, "Codex started the subagent");
 });
 
 for (const type of ["usage_limit_reached", "insufficient_quota"]) {
