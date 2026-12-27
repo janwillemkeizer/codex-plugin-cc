@@ -364,9 +364,26 @@ async function review(client, cwd, options) {
   };
 }
 
-export function parseStructuredOutput(rawOutput) {
+/** @returns {string | null} the first part of a review that is not there */
+function missingPart(answer) {
+  const isText = (value) => typeof value === "string" && value.trim() !== "";
+  const parts = {
+    verdict: isText(answer?.verdict),
+    summary: isText(answer?.summary),
+    findings: Array.isArray(answer?.findings),
+    next_steps: Array.isArray(answer?.next_steps)
+  };
+  return Object.keys(parts).find((part) => !parts[part]) ?? null;
+}
+
+/** Reads the answer of Codex: `parsed` holds a review with all its parts, or null. */
+export function parseReview(rawOutput) {
   try {
-    return { parsed: JSON.parse(rawOutput), parseError: null, rawOutput };
+    const answer = JSON.parse(rawOutput);
+    const missing = missingPart(answer);
+    return missing
+      ? { parsed: null, parseError: `The answer is no review: \`${missing}\` is missing.`, rawOutput }
+      : { parsed: answer, parseError: null, rawOutput };
   } catch (error) {
     return { parsed: null, parseError: error.message, rawOutput };
   }

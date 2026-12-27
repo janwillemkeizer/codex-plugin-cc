@@ -6,7 +6,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { parseArgs, splitRawArgumentString } from "./lib/args.mjs";
-import { hasAppServer, parseStructuredOutput, readCodexVersion, runReviewTurn } from "./lib/codex.mjs";
+import { hasAppServer, parseReview, readCodexVersion, runReviewTurn } from "./lib/codex.mjs";
 import { readJsonFile } from "./lib/fs.mjs";
 import { collectReviewContext, ensureGitRepository, resolveReviewTarget } from "./lib/git.mjs";
 import { carryOutMaintenance, checkMaintenance } from "./lib/maintenance.mjs";
@@ -87,7 +87,7 @@ async function handleAdversarialReview(argv) {
   // A turn that failed has no answer to parse: what Codex wrote before the error is not the review.
   const parsed = result.errorMessage
     ? { parsed: null, parseError: result.errorMessage, rawOutput: result.finalMessage }
-    : parseStructuredOutput(result.finalMessage);
+    : parseReview(result.finalMessage);
   if (result.usageLimitReached) {
     // Without usage the caller moves on to another reviewer: the answer waits for no lookup or update.
     lookups.abort();
@@ -151,7 +151,7 @@ async function handleAdversarialReview(argv) {
   }
 
   // A caller that reads only the exit status must not take an answer that is no review for one.
-  process.exitCode = parsed.parsed ? result.status : 1;
+  process.exitCode = parsed.parsed ? 0 : 1;
 }
 
 async function main() {

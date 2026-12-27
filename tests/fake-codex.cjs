@@ -202,6 +202,10 @@ function runPlainTurn(threadId, turnId, payload) {
       sendAsyncQuestion(threadId, turnId);
       sendTurnCompleted(threadId, turnId);
       break;
+    case "answers-in-other-json":
+      sendMessage(threadId, turnId, '{"verdict":"approve"}');
+      sendTurnCompleted(threadId, turnId);
+      break;
     case "answers-in-prose":
       sendMessage(threadId, turnId, "Looks good to me.");
       sendTurnCompleted(threadId, turnId);

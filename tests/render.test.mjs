@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { parseReview } from "../plugins/codex/scripts/lib/codex.mjs";
 import { renderReviewResult } from "../plugins/codex/scripts/lib/render.mjs";
 
 const META = { reviewLabel: "Adversarial Review", targetLabel: "working tree diff", model: "gpt-test", effort: "low" };
@@ -81,37 +82,29 @@ for (const [name, finding] of [
   });
 }
 
-for (const [parsed, problem] of [
-  [["approve"], "Expected a top-level JSON object."],
-  ["approve", "Expected a top-level JSON object."],
-  [{ ...COMPLETE, verdict: 1 }, "Missing string `verdict`."],
-  [{ ...COMPLETE, verdict: " " }, "Missing string `verdict`."],
-  [{ ...COMPLETE, summary: null }, "Missing string `summary`."],
-  [{ ...COMPLETE, summary: " " }, "Missing string `summary`."],
-  [{ ...COMPLETE, findings: {} }, "Missing array `findings`."],
-  [{ ...COMPLETE, next_steps: undefined }, "Missing array `next_steps`."]
+for (const [answer, missing] of [
+  [null, "verdict"],
+  [["approve"], "verdict"],
+  ["approve", "verdict"],
+  [{ ...COMPLETE, verdict: 1 }, "verdict"],
+  [{ ...COMPLETE, verdict: " " }, "verdict"],
+  [{ ...COMPLETE, summary: null }, "summary"],
+  [{ ...COMPLETE, summary: " " }, "summary"],
+  [{ ...COMPLETE, findings: {} }, "findings"],
+  [{ ...COMPLETE, next_steps: undefined }, "next_steps"]
 ]) {
-  test(`an answer of another shape is shown as it came: ${JSON.stringify(parsed)}`, () => {
-    assert.equal(
-      render(parsed),
-      `# Codex Adversarial Review
+  test(`JSON of another shape is no review: ${JSON.stringify(answer)}`, () => {
+    const rawOutput = JSON.stringify(answer);
 
-Target: working tree diff
-Codex returned JSON with an unexpected review shape.
-
-- Validation error: ${problem}
-
-Raw final message:
-
-\`\`\`text
-${JSON.stringify(parsed)}
-\`\`\`
-`
-    );
+    assert.deepEqual(parseReview(rawOutput), {
+      parsed: null,
+      parseError: `The answer is no review: \`${missing}\` is missing.`,
+      rawOutput
+    });
   });
 }
 
-test("an answer that is no JSON is shown with the reason, and without a text part when there is none", () => {
+test("an answer that is no review is shown with the reason, and without a text part when there is none", () => {
   const unreadable = { parsed: null, rawOutput: "", parseError: "The model was not found." };
 
   assert.equal(

@@ -18,25 +18,6 @@ function formatLineRange(finding) {
   return `:${finding.line_start}-${finding.line_end}`;
 }
 
-function validateReviewResultShape(data) {
-  if (typeof data !== "object" || Array.isArray(data)) {
-    return "Expected a top-level JSON object.";
-  }
-  if (typeof data.verdict !== "string" || !data.verdict.trim()) {
-    return "Missing string `verdict`.";
-  }
-  if (typeof data.summary !== "string" || !data.summary.trim()) {
-    return "Missing string `summary`.";
-  }
-  if (!Array.isArray(data.findings)) {
-    return "Missing array `findings`.";
-  }
-  if (!Array.isArray(data.next_steps)) {
-    return "Missing array `next_steps`.";
-  }
-  return null;
-}
-
 function textOr(value, fallback) {
   return (typeof value === "string" && value.trim()) || fallback;
 }
@@ -78,11 +59,11 @@ function appendReasoningSection(lines, reasoningSummary) {
   }
 }
 
-function renderUnreadableResult(parsedResult, meta, explanation) {
-  const lines = [`# Codex ${meta.reviewLabel}`, "", ...explanation];
+function renderUnreadableResult({ parseError, rawOutput }, meta) {
+  const lines = [`# Codex ${meta.reviewLabel}`, "", `Codex gave no review: ${parseError}`];
 
-  if (parsedResult.rawOutput) {
-    lines.push("", "Raw final message:", "", codeBlock(parsedResult.rawOutput, "text"));
+  if (rawOutput) {
+    lines.push("", "Raw final message:", "", codeBlock(rawOutput, "text"));
   }
 
   appendReasoningSection(lines, meta.reasoningSummary);
@@ -92,17 +73,7 @@ function renderUnreadableResult(parsedResult, meta, explanation) {
 
 export function renderReviewResult(parsedResult, meta) {
   if (!parsedResult.parsed) {
-    return renderUnreadableResult(parsedResult, meta, [`Codex gave no review: ${parsedResult.parseError}`]);
-  }
-
-  const validationError = validateReviewResultShape(parsedResult.parsed);
-  if (validationError) {
-    return renderUnreadableResult(parsedResult, meta, [
-      `Target: ${meta.targetLabel}`,
-      "Codex returned JSON with an unexpected review shape.",
-      "",
-      `- Validation error: ${validationError}`
-    ]);
+    return renderUnreadableResult(parsedResult, meta);
   }
 
   const data = normalizeReviewResultData(parsedResult.parsed);
