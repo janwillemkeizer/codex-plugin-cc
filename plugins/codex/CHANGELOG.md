@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.2
+
+- An answer in JSON that is no review ends with exit status 1, as the README says; with `--json` its `result` is null and `parseError` names the missing part.
+- A subagent that Codex gives another model does not change the model the review names.
+
 ## 2.6.1
 
 - A question that Codex asks without waiting for the answer does not end the review; it was taken for the review, which then failed.
