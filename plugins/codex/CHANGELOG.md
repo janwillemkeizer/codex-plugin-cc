@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.4.0
+
+- Without `--base` the branch is reviewed against the default branch of `origin`, not the local one, so commits on `main` that are not pushed are reviewed.
+- An empty change is refused with exit status 1; it went to Codex and could come back as an approval.
+- Each finding shows how sure Codex is of it.
+- A change that is too large to send along comes with the exact `git diff` command; Codex could read another range.
+- A worktree or another repository inside this one no longer hides the branch.
+- A review started in a subdirectory sees new files in the whole repository.
+- Codex is told to read a new file that is too large to send along.
+- A changed image is named in the prompt; its bytes no longer fill it.
+- Thousands of changed files no longer make the prompt longer than Codex accepts.
+- The colours of git stay out of the prompt.
+- Codex gets half a second to stop, and what it writes last is in the error or the payload.
+- The progress names a subagent whose thread starts right after the turn.
+- A review that cannot start ends at once, also when the maintenance sources are slow.
+- A `--cwd` that is no folder and a base without a commit in common, as in a shallow clone, get an error that says so.
+
 ## 2.3.0
 
 - The shell no longer runs what stands in the focus text: `/codex:adversarial-review` passes it through stdin (`--arguments-from-stdin`).
