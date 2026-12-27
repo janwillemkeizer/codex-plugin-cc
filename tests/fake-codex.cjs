@@ -294,6 +294,14 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 
   switch (message.method) {
     case "initialize":
+      if (BEHAVIOR === "refuses-client") {
+        send({ id: message.id, error: { code: -32600, message: "This client is too old." } });
+        break;
+      }
+      if (BEHAVIOR === "speaks-no-json") {
+        console.log("Welcome to Codex");
+        break;
+      }
       send({ id: message.id, result: { userAgent: "fake-codex-app-server" } });
       break;
 

@@ -392,12 +392,13 @@ export function hasAppServer(cwd) {
  * It first asks Codex whether the account has usage left and returns at once when it has none.
  *
  * @param {string} cwd
- * @param {{ prompt: string, model?: string | null, outputSchema?: object | null, onProgress?: ProgressReporter | null }} options
+ * @param {{ prompt: string, model?: string | null, effort?: string | null, outputSchema?: object | null, onProgress?: ProgressReporter | null }} options
  */
 export async function runReviewTurn(cwd, options) {
-  const client = await CodexAppServerClient.connect(cwd);
+  const client = new CodexAppServerClient(cwd);
   let result;
   try {
+    await client.initialize();
     result = await review(client, cwd, options);
   } finally {
     await client.close();

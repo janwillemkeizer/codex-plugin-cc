@@ -420,15 +420,22 @@ test("a process that keeps the stderr of a crashed Codex open does not hold back
   assert.ok(elapsed < 3500, `returned after ${elapsed} ms; the process holds on for 4000 ms`);
 });
 
-test("adversarial review fails with the reason when Codex refuses to start", () => {
-  const { repo, env } = makeRepoWithChange("refuses-thread");
+for (const [behavior, reason] of [
+  ["refuses-thread", /^The model gpt-old is not available\.\n$/],
+  ["refuses-client", /^This client is too old\.\n$/],
+  ["speaks-no-json", /^Failed to parse codex app-server JSONL: .*Welcome to Codex.*\n$/]
+]) {
+  test(`adversarial review ends with the reason when Codex cannot start: ${behavior}`, () => {
+    const { repo, binDir, env } = makeRepoWithChange(behavior);
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
 
-  assert.equal(result.status, 1);
-  assert.equal(result.stderr, "The model gpt-old is not available.\n");
-  assert.equal(result.stdout, "");
-});
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, reason);
+    assert.equal(result.stdout, "");
+    assert.deepEqual(processesMentioning(binDir), [], "the app-server is gone");
+  });
+}
 
 test("adversarial review refuses what Codex asks permission for, and Codex goes on without it", () => {
   const { repo, env } = makeRepoWithChange("asks-approval");

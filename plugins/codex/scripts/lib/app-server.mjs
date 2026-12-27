@@ -39,12 +39,6 @@ const OUTPUT_AFTER_EXIT_MS = 500;
  * stdin, so it ends with this process: no app-server outlives the review that started it.
  */
 export class CodexAppServerClient {
-  static async connect(cwd) {
-    const client = new CodexAppServerClient(cwd);
-    await client.initialize();
-    return client;
-  }
-
   constructor(cwd) {
     this.cwd = cwd;
     this.pending = new Map();
