@@ -47,9 +47,12 @@ function readState(statePath) {
   }
 }
 
+// Reviews in other repositories read this file at any moment: the rename puts a whole one in its place.
 function writeState(statePath, state) {
+  const newPath = `${statePath}.${process.pid}`;
   fs.mkdirSync(path.dirname(statePath), { recursive: true });
-  fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  fs.writeFileSync(newPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  fs.renameSync(newPath, statePath);
 }
 
 function isDue(state, intervalDays, now) {

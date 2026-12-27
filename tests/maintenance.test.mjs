@@ -185,6 +185,20 @@ test("a check that lies in the future does not hold back the next one", async ()
   assert.deepEqual(notices, [CLI_NOTICE]);
 });
 
+test("a review that is reading the state while another one writes it reads a whole one", async () => {
+  const statePath = newStatePath();
+  await check({ statePath });
+  const before = fs.readFileSync(statePath, "utf8");
+  const reader = fs.openSync(statePath);
+
+  await check({ statePath, now: later(8 * DAY_MS), fetchJson: fakeFetch(NEWER_CLI) });
+
+  assert.equal(fs.readFileSync(reader, "utf8"), before);
+  fs.closeSync(reader);
+  assert.notEqual(fs.readFileSync(statePath, "utf8"), before);
+  assert.deepEqual(fs.readdirSync(path.dirname(statePath)), [path.basename(statePath)], "nothing is left next to it");
+});
+
 test("a source that fails is read again at the next review, and the others keep their answer", async () => {
   const statePath = newStatePath();
   const calls = [];
