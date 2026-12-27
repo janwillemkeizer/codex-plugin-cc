@@ -6,7 +6,24 @@ import { once } from "node:events";
 import { text as readText } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const TEMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "codex-plugin-test-"));
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+// A test file that is interrupted cannot remove its folder: the next one does, by the process id in the name.
+for (const name of fs.readdirSync(os.tmpdir())) {
+  const pid = /^codex-plugin-test-(\d+)-/.exec(name)?.[1];
+  if (pid && !isRunning(Number(pid))) {
+    fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
+  }
+}
+
+const TEMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), `codex-plugin-test-${process.pid}-`));
 process.on("exit", () => fs.rmSync(TEMP_ROOT, { recursive: true, force: true }));
 // Neither the code under test nor git reads or writes in the home of who runs the tests.
 process.env.HOME = path.join(TEMP_ROOT, "home");
