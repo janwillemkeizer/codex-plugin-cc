@@ -8,6 +8,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const TEMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "codex-plugin-test-"));
 process.on("exit", () => fs.rmSync(TEMP_ROOT, { recursive: true, force: true }));
+// Neither the code under test nor git reads or writes in the home of who runs the tests.
+process.env.HOME = path.join(TEMP_ROOT, "home");
+fs.mkdirSync(process.env.HOME);
 
 /** A folder of its own, removed when the test file ends. */
 export function makeTempDir() {
