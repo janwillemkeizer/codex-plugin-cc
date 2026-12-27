@@ -70,7 +70,8 @@ The review prompt is `plugins/codex/prompts/adversarial-review.md`; the shape of
 Before a review starts, the companion asks Codex whether the account has usage left. When Codex
 answers that it has none and there are no credits to fall back on, the companion exits 1 without
 starting a thread; with the real CLI that answer is there in about a second. An answer that is
-unknown or cannot be read, or that is not there within three seconds, lets the review start.
+unknown or cannot be read, or that is not there within three seconds, lets the review start, unless
+Codex is not logged in: then the companion exits 1 and says to run `codex login`.
 
 A limit that is reached during the review ends it at once as well, like any other error Codex does
 not retry. In both cases `usageLimitReached` is `true` in the JSON payload, `parseError` holds a

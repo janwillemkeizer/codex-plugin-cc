@@ -32,7 +32,7 @@ import { CodexAppServerClient } from "./app-server.mjs";
 import { readOutput } from "./process.mjs";
 
 const SERVICE_NAME = "claude_code_codex_plugin";
-const USAGE_ANSWER_TIMEOUT_MS = 3000;
+const ACCOUNT_ANSWER_TIMEOUT_MS = 3000;
 // The errors that mean the account or its budget has no usage left.
 export const USAGE_LIMIT_ERRORS = new Set([
   "usageLimitExceeded",
@@ -345,29 +345,33 @@ function describeWindow(window) {
 }
 
 /**
- * Tells whether the account has usage left, from Codex's own answer. Only an explicit "no" without
- * credits to fall back on counts: an unknown or unreadable answer, or none within three seconds,
- * lets the review start.
+ * Asks something about the account that a review can start without: an error, or no answer within
+ * three seconds, gives null.
  *
- * @returns {Promise<string | null>} the reason no review can run, or null
+ * @template {import("./app-server-protocol").AppServerMethod} M
+ * @param {CodexAppServerClient} client
+ * @param {M} method
+ * @param {import("./app-server-protocol").AppServerRequestParams<M>} params
+ * @returns {Promise<import("./app-server-protocol").AppServerResponse<M> | null>}
  */
-async function readUsageLimit(client) {
-  /** @type {GetAccountRateLimitsResponse} */
-  let answer;
+async function askAboutAccount(client, method, params) {
   try {
-    answer = await Promise.race([
-      client.request("account/rateLimits/read", undefined),
-      delay(USAGE_ANSWER_TIMEOUT_MS, null, { ref: false })
-    ]);
+    return await Promise.race([client.request(method, params), delay(ACCOUNT_ANSWER_TIMEOUT_MS, null, { ref: false })]);
   } catch {
     return null;
   }
-  if (!answer) {
-    return null;
-  }
+}
 
-  const limits = answer.rateLimits;
-  if (answer.ordinaryUsageAllowed !== false || limits?.credits?.hasCredits || limits?.credits?.unlimited) {
+/**
+ * Only an explicit "no usage left" without credits to fall back on counts: an unknown or unreadable
+ * answer lets the review start.
+ *
+ * @param {GetAccountRateLimitsResponse | null} answer
+ * @returns {string | null} the reason no review can run, or null
+ */
+function describeUsageLimit(answer) {
+  const limits = answer?.rateLimits;
+  if (answer?.ordinaryUsageAllowed !== false || limits?.credits?.hasCredits || limits?.credits?.unlimited) {
     return null;
   }
 
@@ -386,7 +390,7 @@ export function hasAppServer(cwd) {
 
 /**
  * Runs one read-only Codex turn in a `codex app-server` of its own and returns its final message.
- * It first asks Codex whether the account has usage left and returns at once when it has none.
+ * It first asks Codex whether it is logged in and has usage left, and ends at once when it has not.
  *
  * @param {string} cwd
  * @param {{ prompt: string, model?: string | null, effort?: string | null, outputSchema?: object | null, onProgress?: ProgressReporter | null }} options
@@ -405,7 +409,13 @@ export async function runReviewTurn(cwd, options) {
 }
 
 async function review(client, cwd, options) {
-  const usageLimit = await readUsageLimit(client);
+  const usage = await askAboutAccount(client, "account/rateLimits/read", undefined);
+  // Without a login Codex refuses that question, and with a provider of its own as well.
+  const login = usage ? null : await askAboutAccount(client, "account/read", {});
+  if (login?.requiresOpenaiAuth && !login.account) {
+    throw new Error("Codex is not logged in. Run `codex login`.");
+  }
+  const usageLimit = describeUsageLimit(usage);
   if (usageLimit) {
     return {
       status: 1,

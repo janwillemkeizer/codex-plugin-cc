@@ -62,6 +62,7 @@ test("a process that keeps the stderr of a crashed Codex open does not hold back
 
 for (const [behavior, reason] of [
   ["refuses-thread", /^The model gpt-old is not available\.\n$/],
+  ["logged-out", /^Codex is not logged in\. Run `codex login`\.\n$/],
   ["refuses-client", /^This client is too old\.\n$/],
   ["speaks-no-json", /^Failed to parse codex app-server JSONL: .*Welcome to Codex.*\n$/]
 ]) {

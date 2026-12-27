@@ -116,9 +116,11 @@ for (const behavior of [
   "usage-exhausted-with-credits",
   "usage-exhausted-unlimited-credits",
   "usage-unknown",
-  "usage-read-unsupported"
+  "usage-read-refused",
+  "account-read-refused",
+  "own-provider"
 ]) {
-  test(`a review runs when the usage answer does not rule it out (${behavior})`, () => {
+  test(`a review runs when no answer about the account rules it out (${behavior})`, () => {
     const { review } = makeRepoWithChange(behavior);
 
     const result = review("--json");
@@ -130,19 +132,21 @@ for (const behavior of [
   });
 }
 
-test("a review starts when Codex never answers the usage question", () => {
-  const { review } = makeRepoWithChange("usage-read-hangs");
+for (const behavior of ["usage-read-hangs", "account-read-hangs"]) {
+  test(`a review starts when Codex never answers a question about the account (${behavior})`, () => {
+    const { review } = makeRepoWithChange(behavior);
 
-  const started = Date.now();
-  const result = review("--json");
-  const elapsed = Date.now() - started;
+    const started = Date.now();
+    const result = review("--json");
+    const elapsed = Date.now() - started;
 
-  assert.equal(result.status, 0, result.stderr);
-  const payload = JSON.parse(result.stdout);
-  assert.equal(payload.result.verdict, "needs-attention");
-  assert.equal(payload.usageLimitReached, false);
-  assert.ok(elapsed >= 3000 && elapsed < 6000, `waited ${elapsed} ms for the usage answer; the wait is 3000 ms`);
-});
+    assert.equal(result.status, 0, result.stderr);
+    const payload = JSON.parse(result.stdout);
+    assert.equal(payload.result.verdict, "needs-attention");
+    assert.equal(payload.usageLimitReached, false);
+    assert.ok(elapsed >= 3000 && elapsed < 6000, `waited ${elapsed} ms for the answer; the wait is 3000 ms`);
+  });
+}
 
 for (const [title, behavior, usageLimitReached, parseError, rawOutput] of [
   ["a usage limit", "usage-limit-mid-turn", true, "You've hit your usage limit. Try again at 1:36 AM.", ""],

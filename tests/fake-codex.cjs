@@ -10,6 +10,8 @@ const STATE_PATH = path.join(__dirname, "fake-codex-state.json");
 const BEHAVIOR = JSON.parse(fs.readFileSync(path.join(__dirname, "fake-codex-config.json"), "utf8")).behavior;
 const SUBAGENT_BEHAVIORS = ["with-subagent", "with-late-subagent-message", "with-subagent-no-main-turn-completed", "with-slow-subagent", "subagent-error"];
 
+const NO_USAGE_ANSWER = ["logged-out", "own-provider", "usage-read-refused", "account-read-hangs", "account-read-refused"];
+
 const state = { nextThreadId: 1, nextTurnId: 1, lastThreadStart: null, lastTurnStart: null };
 
 function saveState() {
@@ -333,13 +335,24 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     case "initialized":
       break;
 
+    case "account/read":
+      if (BEHAVIOR === "account-read-hangs") {
+        // No answer at all: the review has to start without one.
+      } else if (BEHAVIOR === "account-read-refused") {
+        send({ id: message.id, error: { code: -32601, message: "Unsupported method: account/read" } });
+      } else {
+        const known = !["logged-out", "own-provider"].includes(BEHAVIOR);
+        send({ id: message.id, result: { account: known ? { type: "chatgpt" } : null, requiresOpenaiAuth: BEHAVIOR !== "own-provider" } });
+      }
+      break;
+
     case "account/rateLimits/read":
       if (BEHAVIOR === "usage-read-hangs") {
         // No answer at all: the review has to start without one.
       } else if (BEHAVIOR === "dies-on-usage-question") {
         process.exit(3);
-      } else if (BEHAVIOR === "usage-read-unsupported") {
-        send({ id: message.id, error: { code: -32601, message: "Unsupported method: account/rateLimits/read" } });
+      } else if (NO_USAGE_ANSWER.includes(BEHAVIOR)) {
+        send({ id: message.id, error: { code: -32600, message: "codex account authentication required to read rate limits" } });
       } else {
         send({ id: message.id, result: rateLimits() });
       }
