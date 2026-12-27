@@ -118,9 +118,7 @@ test("an answer that is no JSON is shown with the reason, and without a text par
     renderReviewResult(unreadable, { ...META, reasoningSummary: ["Tried once."] }),
     `# Codex Adversarial Review
 
-Codex did not return valid structured JSON.
-
-- Parse error: The model was not found.
+Codex gave no review: The model was not found.
 
 Reasoning:
 - Tried once.

@@ -268,8 +268,7 @@ test("adversarial review exits 1 with Codex's error when the turn fails", () => 
   assert.equal(payload.usageLimitReached, false);
   assert.equal(payload.codex.status, 1);
   assert.equal(plain.status, 1);
-  assert.match(plain.stdout, /Codex did not return valid structured JSON\./);
-  assert.match(plain.stdout, /Parse error: stream disconnected/);
+  assert.match(plain.stdout, /\n\nCodex gave no review: stream disconnected\n/);
   assert.match(plain.stderr, /\[codex\] Codex error: stream disconnected/);
   assert.match(plain.stderr, /\[codex\] Turn failed\./);
 });

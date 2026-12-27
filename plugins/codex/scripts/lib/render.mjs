@@ -90,11 +90,7 @@ function renderUnreadableResult(parsedResult, meta, explanation) {
 
 export function renderReviewResult(parsedResult, meta) {
   if (!parsedResult.parsed) {
-    return renderUnreadableResult(parsedResult, meta, [
-      "Codex did not return valid structured JSON.",
-      "",
-      `- Parse error: ${parsedResult.parseError}`
-    ]);
+    return renderUnreadableResult(parsedResult, meta, [`Codex gave no review: ${parsedResult.parseError}`]);
   }
 
   const validationError = validateReviewResultShape(parsedResult.parsed);
