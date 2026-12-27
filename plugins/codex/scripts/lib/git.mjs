@@ -9,6 +9,9 @@ const MAX_UNTRACKED_TOTAL_BYTES = 256 * 1024;
 const MAX_INLINE_FILES = 2;
 const MAX_INLINE_DIFF_BYTES = 256 * 1024;
 
+// The diff that is sent along and the one Codex is told to run are the same.
+const DIFF = ["diff", "--no-ext-diff", "--submodule=diff"];
+
 // Codex reads the output, so the colours a user has switched on for good stay out of it.
 const NO_COLOR = ["-c", "color.ui=false"];
 
@@ -35,7 +38,7 @@ function readInlineDiffs(cwd, changedFiles, argSets) {
   for (const args of argSets) {
     let output;
     try {
-      output = gitChecked(cwd, ["diff", "--binary", "--no-ext-diff", "--submodule=diff", ...args], {
+      output = gitChecked(cwd, [...DIFF, ...args], {
         maxBuffer: remainingBytes + 1
       }).stdout;
     } catch (error) {
@@ -203,7 +206,7 @@ export function collectReviewContext(repoRoot, target) {
     const state = getWorkingTreeState(repoRoot);
     const changedFiles = [...new Set([...state.staged, ...state.unstaged, ...state.untracked])].sort();
     diffs = readInlineDiffs(repoRoot, changedFiles, [["--cached"], []]);
-    diffCommands = "`git diff --cached` and `git diff`";
+    diffCommands = `\`git ${DIFF.join(" ")} --cached\` and \`git ${DIFF.join(" ")}\``;
     details = collectWorkingTreeContext(repoRoot, state, changedFiles, diffs);
   } else {
     const { baseRef } = target;
@@ -211,7 +214,7 @@ export function collectReviewContext(repoRoot, target) {
     const commitRange = `${mergeBase}..HEAD`;
     const changedFiles = gitPaths(repoRoot, ["diff", "--name-only", commitRange]);
     diffs = readInlineDiffs(repoRoot, changedFiles, [[commitRange]]);
-    diffCommands = `\`git diff ${commitRange}\``;
+    diffCommands = `\`git ${DIFF.join(" ")} ${commitRange}\``;
     details = collectBranchContext(repoRoot, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs });
   }
 

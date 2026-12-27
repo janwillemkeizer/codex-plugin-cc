@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -250,7 +251,7 @@ test("a branch too large to send along comes with the command for its diff, also
 
   const { collectionGuidance } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
 
-  assert.ok(collectionGuidance.includes(`\`git diff ${forkPoint}..HEAD\``), collectionGuidance);
+  assert.ok(collectionGuidance.includes(`\`git diff --no-ext-diff --submodule=diff ${forkPoint}..HEAD\``), collectionGuidance);
 });
 
 test("a working tree too large to send along comes with the commands for both of its diffs", () => {
@@ -261,5 +262,17 @@ test("a working tree too large to send along comes with the commands for both of
 
   const { collectionGuidance } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
 
-  assert.ok(collectionGuidance.includes("`git diff --cached` and `git diff`"), collectionGuidance);
+  assert.ok(collectionGuidance.includes("`git diff --no-ext-diff --submodule=diff --cached` and `git diff --no-ext-diff --submodule=diff`"), collectionGuidance);
+});
+
+test("a changed image is named and leaves the rest of the diff in place", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n", "logo.png": Buffer.from([0, 1, 2]) });
+  fs.writeFileSync(path.join(cwd, "app.js"), "console.log('v2');\n");
+  fs.writeFileSync(path.join(cwd, "logo.png"), randomBytes(300 * 1024));
+
+  const { content } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+
+  assert.match(content, /\n\+console\.log\('v2'\);/);
+  assert.match(content, /Binary files a\/logo\.png and b\/logo\.png differ/);
+  assert.ok(content.length < 2000, `the context is ${content.length} characters`);
 });
