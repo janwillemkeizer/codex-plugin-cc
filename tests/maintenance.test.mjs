@@ -377,6 +377,20 @@ test("a review without usage left does not wait for maintenance sources that are
   assert.equal(JSON.parse(fs.readFileSync(env.CODEX_PLUGIN_MAINTENANCE_STATE, "utf8")).checkedAt, null);
 });
 
+test("a review that cannot start does not wait for maintenance sources that are slow to answer", async (t) => {
+  const { base, hits } = await serve(t, () => {});
+  const { repo, env } = makeReviewSetup(base);
+
+  const started = Date.now();
+  const result = await runAsync("node", [SCRIPT, "adversarial-review", "--base", "no-such-ref"], { cwd: repo, env });
+  const elapsed = Date.now() - started;
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /no-such-ref/);
+  assert.deepEqual(hits, []);
+  assert.ok(elapsed < 3500, `returned after ${elapsed} ms; a lookup gives up after 4000 ms`);
+});
+
 test("a review that succeeds waits for maintenance sources that answer after it", async (t) => {
   const { base } = await serve(t, (request, response) => {
     setTimeout(() => answerWith(NEWER_CLI)(request, response), 1500);

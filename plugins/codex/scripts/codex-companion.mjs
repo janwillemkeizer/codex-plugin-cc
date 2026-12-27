@@ -63,14 +63,16 @@ async function handleAdversarialReview(argv) {
   }
   const repoRoot = ensureGitRepository(cwd);
 
+  const target = resolveReviewTarget(repoRoot, { base: options.base, scope: options.scope });
+  const context = collectReviewContext(repoRoot, target);
+
+  // Only now: a review that cannot start has nothing to wait for.
   const lookups = new AbortController();
   const maintenance = checkMaintenance({
     codexVersionText,
     pluginVersion: readJsonFile(PLUGIN_MANIFEST).version,
     signal: lookups.signal
   });
-  const target = resolveReviewTarget(repoRoot, { base: options.base, scope: options.scope });
-  const context = collectReviewContext(repoRoot, target);
   const result = await runReviewTurn(repoRoot, {
     prompt: buildPrompt(target, context, focusText),
     model: options.model,
