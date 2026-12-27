@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.1
+
+- A question that Codex asks without waiting for the answer does not end the review; it was taken for the review, which then failed.
+
 ## 2.6.0
 
 - A Codex that is not logged in ends the review before it starts, with the command that logs in.
