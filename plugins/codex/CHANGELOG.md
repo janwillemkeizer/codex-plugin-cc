@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.8.1
+
+- A command that a Codex rule allows cannot write during a review any more; 2.8.0 named this as the way that was left.
+- Commands of a review cannot read `auth.json`, the login of Codex.
+- A Codex that does not take over the read-only permissions of the review ends it before it starts.
+
 ## 2.8.0
 
 - A review runs without the MCP servers, apps and plugins in the settings of Codex, also in its subagents. A tool that those settings approve beforehand, such as one that commits to GitHub, could write during a review.
