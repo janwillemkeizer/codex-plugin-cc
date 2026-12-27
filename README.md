@@ -8,8 +8,10 @@ It runs on macOS and Linux and needs Node.js 20.3 or later, the Codex CLI
 
 ## What it does
 
-`/codex:adversarial-review` asks Codex to challenge the current change: the chosen design, the
-assumptions it rests on and the ways it can fail. It is read-only.
+`/codex:adversarial-review` asks Codex to protect against serious mistakes in the current change. It
+reports what a user meets in normal use, what damages stored data and what gives someone access they
+should not have, each with the steps that lead to it. Rare cases and small flaws are left out, and no
+findings is a good outcome. It is read-only.
 
 ```bash
 /codex:adversarial-review
