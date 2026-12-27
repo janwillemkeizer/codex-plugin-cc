@@ -88,7 +88,7 @@ function emitProgress(onProgress, message) {
   }
 }
 
-function registerThread(state, threadId, label = null) {
+function registerThread(state, threadId, label) {
   state.threadIds.add(threadId);
   if (label) {
     state.threadLabels.set(threadId, label);
@@ -164,7 +164,7 @@ function createTurnCaptureState(threadId, onProgress) {
     lastAgentMessage: "",
     reasoningSummary: [],
     error: null,
-    onProgress: onProgress ?? null
+    onProgress
   };
 }
 
@@ -322,7 +322,6 @@ async function captureTurn(client, threadId, startRequest, onProgress) {
     const exited = client.exitPromise.then((error) => {
       throw error ?? new Error("codex app-server exited before the turn completed.");
     });
-    exited.catch(() => {});
     return await Promise.race([state.completion, exited]);
   } finally {
     clearTimeout(state.completionTimer);
@@ -422,7 +421,7 @@ async function review(client, cwd, options) {
         threadId,
         input: buildTurnInput(options.prompt),
         model: options.model ?? null,
-        outputSchema: options.outputSchema ?? null
+        outputSchema: options.outputSchema
       }),
     options.onProgress
   );

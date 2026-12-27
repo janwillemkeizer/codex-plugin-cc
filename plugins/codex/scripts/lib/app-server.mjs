@@ -17,7 +17,7 @@ const PLUGIN_MANIFEST = readJsonFile(new URL("../../.claude-plugin/plugin.json",
 const CLIENT_INFO = {
   title: "Codex Plugin",
   name: "Claude Code",
-  version: PLUGIN_MANIFEST.version ?? "0.0.0"
+  version: PLUGIN_MANIFEST.version
 };
 
 /** @type {InitializeCapabilities} */

@@ -15,7 +15,7 @@ const LOCK_STALE_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function parseVersion(text) {
-  const match = /(\d+)\.(\d+)\.(\d+)/.exec(String(text ?? ""));
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(text);
   return match ? match.slice(1).map(Number) : null;
 }
 
@@ -53,7 +53,7 @@ function writeState(statePath, state) {
 }
 
 function isDue(state, intervalDays, now) {
-  const checkedAt = Date.parse(state.checkedAt ?? "");
+  const checkedAt = Date.parse(state.checkedAt);
   return Number.isNaN(checkedAt) || now.getTime() - checkedAt >= intervalDays * DAY_MS;
 }
 

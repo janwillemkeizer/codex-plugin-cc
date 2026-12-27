@@ -106,7 +106,7 @@ function getWorkingTreeState(cwd) {
   };
 }
 
-export function resolveReviewTarget(cwd, options = {}) {
+export function resolveReviewTarget(cwd, options) {
   const scope = options.scope ?? "auto";
   const { isDirty } = getWorkingTreeState(cwd);
 

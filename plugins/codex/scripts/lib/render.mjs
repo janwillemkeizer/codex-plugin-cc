@@ -17,7 +17,7 @@ function formatLineRange(finding) {
 }
 
 function validateReviewResultShape(data) {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
+  if (typeof data !== "object" || Array.isArray(data)) {
     return "Expected a top-level JSON object.";
   }
   if (typeof data.verdict !== "string" || !data.verdict.trim()) {
@@ -40,7 +40,7 @@ function textOr(value, fallback) {
 }
 
 function normalizeReviewFinding(finding, index) {
-  const source = finding && typeof finding === "object" && !Array.isArray(finding) ? finding : {};
+  const source = finding ?? {};
   const lineStart = Number.isInteger(source.line_start) && source.line_start > 0 ? source.line_start : null;
   const lineEnd = Number.isInteger(source.line_end) && source.line_end >= lineStart ? source.line_end : lineStart;
 
