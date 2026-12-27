@@ -31,9 +31,13 @@ function gitPaths(cwd, [subcommand, ...args]) {
 
 /**
  * Returns the output of `git diff` for each set of arguments, or null when the change is too large
- * to send along: the diffs together exceed the byte limit, or there are too many files.
+ * to send along: there are too many files, or the diffs together exceed the byte limit.
  */
 function readInlineDiffs(cwd, changedFiles, argSets) {
+  if (changedFiles.length > MAX_INLINE_FILES) {
+    return null;
+  }
+
   const outputs = [];
   let remainingBytes = MAX_INLINE_DIFF_BYTES;
   for (const args of argSets) {
@@ -54,7 +58,7 @@ function readInlineDiffs(cwd, changedFiles, argSets) {
     }
     outputs.push(output);
   }
-  return changedFiles.length <= MAX_INLINE_FILES ? outputs : null;
+  return outputs;
 }
 
 export function ensureGitRepository(cwd) {
