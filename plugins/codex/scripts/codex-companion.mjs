@@ -57,6 +57,10 @@ async function handleAdversarialReview(argv) {
   const cwd = path.resolve(options.cwd ?? "");
   const focusText = positionals.join(" ").trim();
 
+  // Without this check a missing folder looks like a missing Codex: neither can be started from it.
+  if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error(`${cwd} is not a folder.`);
+  }
   const codexVersionText = readCodexVersion(cwd);
   if (codexVersionText === null || !hasAppServer(cwd)) {
     throw new Error("Codex CLI is not installed or is missing its app-server. Install it with `npm install -g @openai/codex`.");

@@ -569,3 +569,17 @@ for (const [title, args, reason] of [
     assert.ok(!fs.existsSync(path.join(binDir, "fake-codex-state.json")), "Codex was started");
   });
 }
+
+for (const [title, name] of [
+  ["does not exist", "missing"],
+  ["is a file", "src/app.js"]
+]) {
+  test(`a --cwd that ${title} is named in the error`, () => {
+    const { repo, env } = makeRepoWithChange();
+
+    const result = run("node", [SCRIPT, "adversarial-review", "--cwd", name], { cwd: repo, env });
+
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, `${path.join(fs.realpathSync(repo), name)} is not a folder.\n`);
+  });
+}
