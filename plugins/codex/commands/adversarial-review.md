@@ -1,6 +1,6 @@
 ---
 description: Run a Codex review that challenges the implementation approach and design choices
-argument-hint: '[--background] [--base <ref>] [--scope auto|working-tree|branch] [focus ...]'
+argument-hint: '[--background] [--base <ref>] [--scope auto|working-tree|branch] [--model <model>] [--effort <effort>] [focus ...]'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

@@ -421,6 +421,7 @@ async function review(client, cwd, options) {
         threadId,
         input: buildTurnInput(options.prompt),
         model: options.model ?? null,
+        effort: options.effort ?? null,
         outputSchema: options.outputSchema
       }),
     options.onProgress

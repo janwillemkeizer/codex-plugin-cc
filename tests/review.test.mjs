@@ -583,3 +583,19 @@ for (const [title, name] of [
     assert.equal(result.stderr, `${path.join(fs.realpathSync(repo), name)} is not a folder.\n`);
   });
 }
+
+for (const [title, args, effort] of [
+  ["the effort for this review reaches Codex", ["--effort", "high"], "high"],
+  ["without --effort Codex keeps the effort of its own configuration", [], null]
+]) {
+  test(title, () => {
+    const { repo, binDir, env } = makeRepoWithChange();
+
+    const result = run("node", [SCRIPT, "adversarial-review", ...args, "look", "closely"], { cwd: repo, env });
+
+    assert.equal(result.status, 0, result.stderr);
+    const { lastTurnStart } = fakeState(binDir);
+    assert.equal(lastTurnStart.effort, effort);
+    assert.match(lastTurnStart.prompt, /User focus: look closely\n/);
+  });
+}

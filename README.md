@@ -15,7 +15,7 @@ assumptions it rests on and the ways it can fail. It is read-only.
 /codex:adversarial-review
 /codex:adversarial-review --base main
 /codex:adversarial-review --scope working-tree look for race conditions
-/codex:adversarial-review --background
+/codex:adversarial-review --effort high --background
 ```
 
 A script or hook calls the companion directly:
@@ -29,6 +29,7 @@ node plugins/codex/scripts/codex-companion.mjs adversarial-review --json --base 
 | `--base <ref>` | Review the branch against this ref. Without it that is the default branch of `origin` as last fetched, or the local one when `origin` has none. |
 | `--scope auto\|working-tree\|branch` | What to review. `auto` takes the working tree when it has changes and the branch otherwise. |
 | `--model <model>` | The Codex model for this review. |
+| `--effort <effort>` | The reasoning effort for this review, such as `low`, `medium` or `high`; the model decides which it knows. Without it Codex uses `model_reasoning_effort` of its own configuration. |
 | `--cwd <dir>` | The repository to review. |
 | `--json` | Print the payload as JSON. `result` holds `verdict` (`approve` or `needs-attention`), `summary`, `findings` and `next_steps`; `usageLimitReached` tells whether Codex had no usage left. |
 

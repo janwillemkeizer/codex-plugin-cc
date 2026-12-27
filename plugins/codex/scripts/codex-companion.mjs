@@ -19,7 +19,7 @@ const REVIEW_SCHEMA = path.join(ROOT_DIR, "schemas", "review-output.schema.json"
 const PLUGIN_MANIFEST = path.join(ROOT_DIR, ".claude-plugin", "plugin.json");
 const REVIEW_NAME = "Adversarial Review";
 const USAGE =
-  "Usage:\n  node scripts/codex-companion.mjs adversarial-review [--json] [--base <ref>] [--scope <auto|working-tree|branch>] [--model <model>] [--cwd <dir>] [focus text]\n";
+  "Usage:\n  node scripts/codex-companion.mjs adversarial-review [--json] [--base <ref>] [--scope <auto|working-tree|branch>] [--model <model>] [--effort <effort>] [--cwd <dir>] [focus text]\n";
 
 // The slash command passes its arguments as one text on stdin, where no shell reads them.
 function normalizeArgv(argv) {
@@ -48,7 +48,7 @@ function renderMaintenance(notices) {
 async function handleAdversarialReview(argv) {
   const reviewStartedAt = new Date();
   const { options, positionals } = parseArgs(normalizeArgv(argv), {
-    valueOptions: ["base", "scope", "model", "cwd"],
+    valueOptions: ["base", "scope", "model", "effort", "cwd"],
     // --wait and --background are accepted for callers that pass them: the review always runs in
     // this process, and Claude Code decides whether its Bash call runs in the background.
     booleanOptions: ["json", "wait", "background"],
@@ -80,6 +80,7 @@ async function handleAdversarialReview(argv) {
   const result = await runReviewTurn(repoRoot, {
     prompt: buildPrompt(target, context, focusText),
     model: options.model,
+    effort: options.effort,
     outputSchema: readJsonFile(REVIEW_SCHEMA),
     onProgress: options.json ? null : (message) => process.stderr.write(`[codex] ${message}\n`)
   });

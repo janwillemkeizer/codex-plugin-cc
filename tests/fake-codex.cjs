@@ -313,6 +313,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       const turnId = "turn_" + state.nextTurnId++;
       state.lastTurnStart = {
         model: message.params.model,
+        effort: message.params.effort,
         outputSchema: message.params.outputSchema,
         prompt: message.params.input.map((item) => item.text).join("\n")
       };
