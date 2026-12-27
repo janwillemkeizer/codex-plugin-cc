@@ -398,3 +398,13 @@ index HASH..HASH
 `
   );
 });
+
+test("a new file with code blocks of its own stays within its block", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  const text = "# Use\n\n```js\nrun();\n```\n\n`````md\nnested\n`````";
+  fs.writeFileSync(path.join(cwd, "NEW.md"), `${text}\n`);
+
+  const { content } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
+
+  assert.ok(content.includes(`### NEW.md\n\`\`\`\`\`\`\n${text}\n\`\`\`\`\`\`\n`), content);
+});

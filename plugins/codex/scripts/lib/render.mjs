@@ -1,3 +1,5 @@
+import { codeBlock } from "./markdown.mjs";
+
 const SEVERITIES = ["critical", "high", "medium"];
 
 // Any other severity comes last.
@@ -80,7 +82,7 @@ function renderUnreadableResult(parsedResult, meta, explanation) {
   const lines = [`# Codex ${meta.reviewLabel}`, "", ...explanation];
 
   if (parsedResult.rawOutput) {
-    lines.push("", "Raw final message:", "", "```text", parsedResult.rawOutput, "```");
+    lines.push("", "Raw final message:", "", codeBlock(parsedResult.rawOutput, "text"));
   }
 
   appendReasoningSection(lines, meta.reasoningSummary);

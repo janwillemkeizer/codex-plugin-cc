@@ -30,6 +30,7 @@ test("the plugin ships the adversarial review and nothing else", () => {
     "scripts/lib/fs.mjs",
     "scripts/lib/git.mjs",
     "scripts/lib/maintenance.mjs",
+    "scripts/lib/markdown.mjs",
     "scripts/lib/process.mjs",
     "scripts/lib/prompts.mjs",
     "scripts/lib/render.mjs"

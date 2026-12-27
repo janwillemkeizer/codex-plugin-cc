@@ -127,6 +127,14 @@ Reasoning:
   assert.match(renderReviewResult({ ...unreadable, rawOutput: "Sorry." }, META), /\n\nRaw final message:\n\n```text\nSorry\.\n```\n$/);
 });
 
+test("an answer with a code block of its own stays within its block", () => {
+  const rawOutput = "Try:\n```js\nrun();\n```";
+
+  const rendered = renderReviewResult({ parsed: null, rawOutput, parseError: "no JSON" }, META);
+
+  assert.ok(rendered.endsWith(`\n\n\`\`\`\`text\n${rawOutput}\n\`\`\`\`\n`), rendered);
+});
+
 test("a model without a reasoning effort is named alone", () => {
   assert.match(render(COMPLETE, { ...META, effort: null }), /\nModel: gpt-test\nVerdict: approve\n/);
 });

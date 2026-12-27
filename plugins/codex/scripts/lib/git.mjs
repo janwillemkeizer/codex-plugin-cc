@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isProbablyText } from "./fs.mjs";
+import { codeBlock } from "./markdown.mjs";
 import { runCommand, runCommandChecked } from "./process.mjs";
 
 const MAX_UNTRACKED_BYTES = 24 * 1024;
@@ -156,7 +157,7 @@ function readUntrackedFile(absolutePath) {
       return `(not included, ${stat.size} bytes: read this file yourself)`;
     }
     const buffer = fs.readFileSync(absolutePath);
-    return isProbablyText(buffer) ? `\`\`\`\n${buffer.toString("utf8").trimEnd()}\n\`\`\`` : "(skipped: binary file)";
+    return isProbablyText(buffer) ? codeBlock(buffer.toString("utf8").trimEnd()) : "(skipped: binary file)";
   } catch {
     return "(skipped: unreadable file)";
   }
