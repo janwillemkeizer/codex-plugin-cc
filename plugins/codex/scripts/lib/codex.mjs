@@ -326,10 +326,6 @@ async function captureTurn(client, { threadId, model }, startRequest, onProgress
     buffered.forEach(apply);
     client.setNotificationHandler(apply);
 
-    if (turn.status !== "inProgress") {
-      completeTurn(state, turn.status);
-    }
-
     // An app-server that exits mid-turn sends no completion: its exit ends the wait.
     const exited = client.exitPromise.then((error) => {
       throw error ?? new Error("codex app-server exited before the turn completed.");
