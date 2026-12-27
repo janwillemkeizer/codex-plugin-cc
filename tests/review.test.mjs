@@ -255,21 +255,6 @@ test("adversarial review fails outside a git repository", () => {
   assert.match(result.stderr, /must run inside a Git repository/);
 });
 
-test("adversarial review fails with an install hint when Codex is missing", () => {
-  const { repo } = makeRepoWithChange();
-  const onlyGit = makeTempDir();
-  fs.symlinkSync(run("which", ["git"]).stdout.trim(), path.join(onlyGit, "git"));
-
-  const result = run(process.execPath, [SCRIPT, "adversarial-review"], {
-    cwd: repo,
-    env: { PATH: onlyGit, CODEX_PLUGIN_MAINTENANCE: "off" }
-  });
-
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /Codex CLI is not installed/);
-  assert.match(result.stderr, /npm install -g @openai\/codex/);
-});
-
 test("adversarial review exits 1 with Codex's error when the turn fails", () => {
   const { repo, env } = makeRepoWithChange("turn-fails");
 
@@ -534,14 +519,6 @@ for (const command of ["review", "task", "task-worker", "setup", "status", "resu
   });
 }
 
-test("without a subcommand the companion prints its usage", () => {
-  const result = run("node", [SCRIPT], { cwd: ROOT, env: process.env });
-
-  assert.equal(result.status, 0);
-  assert.match(result.stdout, /codex-companion\.mjs adversarial-review \[--json\] \[--base <ref>\]/);
-  assert.doesNotMatch(result.stdout, /task|status|cancel|transfer|setup/);
-});
-
 test("a review started in a subdirectory sees a new file elsewhere in the repository", () => {
   const { repo, binDir, env } = makeRepoWithChange();
   run("git", ["checkout", "-q", "--", "."], { cwd: repo });
@@ -635,5 +612,35 @@ for (const [title, behavior, args, model, effort] of [
     const { codex } = JSON.parse(json.stdout);
     assert.deepEqual([codex.model, codex.effort], [model, effort]);
     assert.ok(plain.stdout.includes(`\nTarget: working tree diff\nModel: ${model}, effort ${effort}\nVerdict: `), plain.stdout);
+  });
+}
+
+for (const [title, prepare] of [
+  ["is not installed", (binDir) => fs.rmSync(path.join(binDir, "codex"))],
+  ["has no app-server", (binDir) => installFakeCodex(binDir, "without-app-server")]
+]) {
+  test(`a Codex that ${title} is named with the command that installs it`, () => {
+    const { repo, binDir, env } = makeRepoWithChange();
+    prepare(binDir);
+    // Nothing else is on the path, so the Codex of who runs the tests is not found.
+    fs.symlinkSync(process.execPath, path.join(binDir, "node"));
+    fs.symlinkSync(run("which", ["git"]).stdout.trim(), path.join(binDir, "git"));
+
+    const result = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env: { ...env, PATH: binDir } });
+
+    assert.equal(result.status, 1);
+    assert.equal(
+      result.stderr,
+      "Codex CLI is not installed or is missing its app-server. Install it with `npm install -g @openai/codex`.\n"
+    );
+  });
+}
+
+for (const args of [[], ["help"], ["--help"]]) {
+  test(`the usage is shown for ${JSON.stringify(args)}`, () => {
+    const result = run("node", [SCRIPT, ...args]);
+
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /^Usage:\n {2}node scripts\/codex-companion\.mjs adversarial-review \[--json\]/);
   });
 }

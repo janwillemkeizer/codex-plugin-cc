@@ -253,6 +253,10 @@ if (args[0] === "--version") {
   console.log("codex-cli " + (version || "test"));
   process.exit(0);
 }
+if (args[0] === "app-server" && BEHAVIOR === "without-app-server") {
+  console.error("error: unrecognized subcommand 'app-server'");
+  process.exit(2);
+}
 if (args[0] === "app-server" && args[1] === "--help") {
   console.log("fake app-server help");
   process.exit(0);
