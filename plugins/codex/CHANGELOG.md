@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.5.1
+
+- A Codex that cannot start ends the review at once; its process stayed, and the review waited for it.
+- A turn that is broken off gives the reason Codex names, and a failed review reads "Codex gave no review" with that reason.
+- A commit made while Codex reads a large branch is no part of the review.
+- An unknown option before the focus text is refused; it went to Codex as text. A focus text that starts with a dash goes after `--`.
+- A new file with code blocks of its own stays within its block in the prompt.
+- Reviews in several repositories at once never read a half-written maintenance state.
+- A change of many files is collected faster: 150 ms instead of 240 ms for 400 files.
+
 ## 2.5.0
 
 - `--effort` sets the reasoning effort for one review; it ended up in the focus text.
