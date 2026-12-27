@@ -321,3 +321,20 @@ test("thousands of files leave the prompt within what Codex accepts, with the co
   assert.match(branch, /\n\(\d+ more lines: run `git diff --stat [0-9a-f]{40}\.\.HEAD`\)\n/);
   assert.match(branch, /\n\(\d+ more lines: run `git diff --name-only [0-9a-f]{40}\.\.HEAD`\)\n/);
 });
+
+test("a base without a commit in common is refused with the way out", () => {
+  const cwd = makeGitRepo({ "app.js": "1\n" });
+  run("git", ["checkout", "-q", "--orphan", "separate"], { cwd });
+  commitFiles(cwd, { "app.js": "2\n" }, "separate history");
+
+  assert.throws(
+    () => collectReviewContext(cwd, resolveReviewTarget(cwd, {})),
+    /^Error: This branch and main have no commit in common\. In a shallow clone, fetch the rest with `git fetch --unshallow`; otherwise pass another --base <ref>\.$/
+  );
+});
+
+test("a base that does not exist gives the reason of git", () => {
+  const cwd = makeGitRepo({ "app.js": "1\n" });
+
+  assert.throws(() => collectReviewContext(cwd, resolveReviewTarget(cwd, { base: "missing" })), /Not a valid object name missing/);
+});

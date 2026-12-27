@@ -213,6 +213,16 @@ function buildCollectionGuidance(diffs, diffCommands) {
     : `The repository context below is a lightweight summary. The target diff is the output of ${diffCommands}. Inspect it yourself with read-only git commands before finalizing findings.`;
 }
 
+function findMergeBase(cwd, baseRef) {
+  // Git ends with status 1 and no text when there is none.
+  if (git(cwd, ["merge-base", "HEAD", baseRef]).status === 1) {
+    throw new Error(
+      `This branch and ${baseRef} have no commit in common. In a shallow clone, fetch the rest with \`git fetch --unshallow\`; otherwise pass another --base <ref>.`
+    );
+  }
+  return gitChecked(cwd, ["merge-base", "HEAD", baseRef]).stdout.trim();
+}
+
 export function collectReviewContext(repoRoot, target) {
   const currentBranch = getCurrentBranch(repoRoot);
   let details;
@@ -228,7 +238,7 @@ export function collectReviewContext(repoRoot, target) {
     details = collectWorkingTreeContext(repoRoot, state, changedFiles, diffs);
   } else {
     const { baseRef } = target;
-    const mergeBase = gitChecked(repoRoot, ["merge-base", "HEAD", baseRef]).stdout.trim();
+    const mergeBase = findMergeBase(repoRoot, baseRef);
     const commitRange = `${mergeBase}..HEAD`;
     changedFiles = gitPaths(repoRoot, ["diff", "--name-only", commitRange]);
     diffs = readInlineDiffs(repoRoot, changedFiles, [[commitRange]]);
