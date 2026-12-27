@@ -255,7 +255,9 @@ test("a branch too large to send along comes with the command for its diff, also
 
   const { collectionGuidance } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
 
-  assert.ok(collectionGuidance.includes(`\`git diff --no-ext-diff --submodule=diff ${forkPoint}..HEAD\``), collectionGuidance);
+  // The commit itself, not HEAD: a commit made while Codex reads is no part of the review.
+  const tip = run("git", ["rev-parse", "HEAD"], { cwd }).stdout.trim();
+  assert.ok(collectionGuidance.includes(`\`git diff --no-ext-diff --submodule=diff ${forkPoint}..${tip}\``), collectionGuidance);
 });
 
 test("a working tree too large to send along comes with the commands for both of its diffs", () => {
@@ -318,8 +320,8 @@ test("thousands of files leave the prompt within what Codex accepts, with the co
   assert.ok(workingTree.length < 2 ** 19, `the working tree gives ${workingTree.length} characters`);
   assert.match(workingTree, /\n\(\d+ more lines: run `git status --short --untracked-files=all`\)\n/);
   assert.ok(branch.length < 2 ** 19, `the branch gives ${branch.length} characters`);
-  assert.match(branch, /\n\(\d+ more lines: run `git diff --stat [0-9a-f]{40}\.\.HEAD`\)\n/);
-  assert.match(branch, /\n\(\d+ more lines: run `git diff --name-only [0-9a-f]{40}\.\.HEAD`\)\n/);
+  assert.match(branch, /\n\(\d+ more lines: run `git diff --stat [0-9a-f]{40}\.\.[0-9a-f]{40}`\)\n/);
+  assert.match(branch, /\n\(\d+ more lines: run `git diff --name-only [0-9a-f]{40}\.\.[0-9a-f]{40}`\)\n/);
 });
 
 test("a base without a commit in common is refused with the way out", () => {

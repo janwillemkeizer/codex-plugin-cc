@@ -239,7 +239,9 @@ export function collectReviewContext(repoRoot, target) {
   } else {
     const { baseRef } = target;
     const mergeBase = findMergeBase(repoRoot, baseRef);
-    const commitRange = `${mergeBase}..HEAD`;
+    // Codex reads the range minutes later, when HEAD can have moved on.
+    const tip = gitChecked(repoRoot, ["rev-parse", "HEAD"]).stdout.trim();
+    const commitRange = `${mergeBase}..${tip}`;
     changedFiles = gitPaths(repoRoot, ["diff", "--name-only", commitRange]);
     diffs = readInlineDiffs(repoRoot, changedFiles, [[commitRange]]);
     diffCommands = `\`git ${DIFF.join(" ")} ${commitRange}\``;
