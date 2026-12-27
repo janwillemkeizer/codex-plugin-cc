@@ -219,13 +219,17 @@ function buildCollectionGuidance(diffs, diffCommands) {
 }
 
 function findMergeBase(cwd, baseRef) {
+  const result = git(cwd, ["merge-base", "HEAD", baseRef]);
   // Git ends with status 1 and no text when there is none.
-  if (git(cwd, ["merge-base", "HEAD", baseRef]).status === 1) {
+  if (result.status === 1) {
     throw new Error(
       `This branch and ${baseRef} have no commit in common. In a shallow clone, fetch the rest with \`git fetch --unshallow\`; otherwise pass another --base <ref>.`
     );
   }
-  return gitChecked(cwd, ["merge-base", "HEAD", baseRef]).stdout.trim();
+  if (result.status !== 0) {
+    throw new Error(`Git cannot compare this branch with ${baseRef}: ${result.stderr.trim().split("\n")[0]}`);
+  }
+  return result.stdout.trim();
 }
 
 export function collectReviewContext(repoRoot, target) {

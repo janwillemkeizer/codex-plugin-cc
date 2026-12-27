@@ -335,10 +335,12 @@ test("a base without a commit in common is refused with the way out", () => {
   );
 });
 
-test("a base that does not exist gives the reason of git", () => {
-  const cwd = makeGitRepo({ "app.js": "1\n" });
+test("a base git does not know is named with git's own reason", () => {
+  const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
 
-  assert.throws(() => collectReviewContext(cwd, resolveReviewTarget(cwd, { base: "missing" })), /Not a valid object name missing/);
+  assert.throws(() => collectReviewContext(cwd, resolveReviewTarget(cwd, { base: "mian" })), {
+    message: "Git cannot compare this branch with mian: fatal: Not a valid object name mian"
+  });
 });
 
 test("a small change is sent along complete, and nothing is said about more", () => {
