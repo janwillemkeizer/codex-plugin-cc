@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.8.0
+
+- A review runs without the MCP servers, apps and plugins in the settings of Codex, also in its subagents. A tool that those settings approve beforehand, such as one that commits to GitHub, could write during a review.
+- No review starts those servers any more. With one set of settings that saves 6 processes and 564 MB per review.
+- The README names what can still run outside the sandbox: a command that a Codex rule allows.
+
 ## 2.7.0
 
 - The target of a review names what it leaves out: `branch diff against main (without 2 uncommitted files)`, or `working tree diff (without 3 commits since origin/main)` when no scope was given.
