@@ -10,10 +10,11 @@ import { hasAppServer, parseStructuredOutput, readCodexVersion, runReviewTurn } 
 import { readJsonFile } from "./lib/fs.mjs";
 import { collectReviewContext, ensureGitRepository, resolveReviewTarget } from "./lib/git.mjs";
 import { carryOutMaintenance, checkMaintenance } from "./lib/maintenance.mjs";
-import { interpolateTemplate, loadPromptTemplate } from "./lib/prompts.mjs";
+import { interpolateTemplate } from "./lib/prompts.mjs";
 import { renderReviewResult } from "./lib/render.mjs";
 
 const ROOT_DIR = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+const PROMPT_TEMPLATE = path.join(ROOT_DIR, "prompts", "adversarial-review.md");
 const REVIEW_SCHEMA = path.join(ROOT_DIR, "schemas", "review-output.schema.json");
 const PLUGIN_MANIFEST = path.join(ROOT_DIR, ".claude-plugin", "plugin.json");
 const REVIEW_NAME = "Adversarial Review";
@@ -29,7 +30,7 @@ function normalizeArgv(argv) {
 }
 
 function buildPrompt(target, context, focusText) {
-  return interpolateTemplate(loadPromptTemplate(ROOT_DIR, "adversarial-review"), {
+  return interpolateTemplate(fs.readFileSync(PROMPT_TEMPLATE, "utf8"), {
     TARGET_LABEL: target.label,
     USER_FOCUS: focusText || "No extra focus provided.",
     REVIEW_COLLECTION_GUIDANCE: context.collectionGuidance,
