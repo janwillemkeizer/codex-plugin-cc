@@ -28,14 +28,11 @@ export function parseArgs(argv, { valueOptions, booleanOptions, aliasMap }) {
     }
 
     if (valueOptions.includes(key)) {
-      const value = inlineValue ?? argv[index + 1];
+      const value = inlineValue ?? argv[++index];
       if (value === undefined) {
         throw new Error(`Missing value for ${dashes}${rawKey}`);
       }
       options[key] = value;
-      if (inlineValue === undefined) {
-        index += 1;
-      }
       continue;
     }
 
