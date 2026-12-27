@@ -309,6 +309,30 @@ test("a branch review names the uncommitted files it leaves out, and tells Codex
   assert.equal(two.content, clean.content);
 });
 
+test("a review of the working tree names the commits it leaves out, unless that scope was asked for", () => {
+  const cwd = makeGitRepo({ "app.js": "1\n" });
+  const label = (options = {}) => resolveReviewTarget(cwd, options).label;
+  fs.writeFileSync(path.join(cwd, "new.js"), "1\n");
+
+  const onMain = label();
+  run("git", ["checkout", "-q", "-b", "feature"], { cwd });
+  commitFiles(cwd, { "app.js": "2\n" }, "first");
+  fs.writeFileSync(path.join(cwd, "app.js"), "dirty\n");
+  const one = label();
+  commitFiles(cwd, { "app.js": "3\n" }, "second");
+  fs.writeFileSync(path.join(cwd, "app.js"), "dirty\n");
+  const two = label();
+  const asked = label({ scope: "working-tree" });
+  run("git", ["branch", "-m", "main", "other"], { cwd });
+  const withoutDefaultBranch = label();
+
+  assert.equal(onMain, "working tree diff");
+  assert.equal(one, "working tree diff (without 1 commit since main)");
+  assert.equal(two, "working tree diff (without 2 commits since main)");
+  assert.equal(asked, "working tree diff");
+  assert.equal(withoutDefaultBranch, "working tree diff");
+});
+
 for (const [title, originHead] of [
   ["", true],
   [", also when git does not know its default branch", false],

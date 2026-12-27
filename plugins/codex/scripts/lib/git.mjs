@@ -74,7 +74,7 @@ export function ensureGitRepository(cwd) {
 }
 
 // What origin has comes first: a local main can be behind it, or hold the very commits to review.
-function detectDefaultBranch(cwd) {
+function findDefaultBranch(cwd) {
   const remoteHead = git(cwd, ["rev-parse", "--abbrev-ref", "origin/HEAD"]);
   if (remoteHead.status === 0) {
     return remoteHead.stdout.trim();
@@ -88,7 +88,26 @@ function detectDefaultBranch(cwd) {
     }
   }
 
-  throw new Error("Unable to detect the repository default branch. Pass --base <ref> or use --scope working-tree.");
+  return null;
+}
+
+function detectDefaultBranch(cwd) {
+  const branch = findDefaultBranch(cwd);
+  if (!branch) {
+    throw new Error("Unable to detect the repository default branch. Pass --base <ref> or use --scope working-tree.");
+  }
+  return branch;
+}
+
+/** Names what a review leaves out, for its label: " (without 2 commits since main)", or "" for nothing. */
+function without(count, thing, rest = "") {
+  return count > 0 ? ` (without ${count} ${thing}${count === 1 ? "" : "s"}${rest})` : "";
+}
+
+function describeSkippedCommits(cwd) {
+  const branch = findDefaultBranch(cwd);
+  const count = branch ? git(cwd, ["rev-list", "--count", `${branch}..HEAD`]).stdout : 0;
+  return without(Number(count), "commit", ` since ${branch}`);
 }
 
 function getCurrentBranch(cwd) {
@@ -116,12 +135,13 @@ export function resolveReviewTarget(cwd, options) {
 
   const explicit = Boolean(options.base) || scope !== "auto";
   if (!options.base && (scope === "working-tree" || (scope === "auto" && uncommitted > 0))) {
-    return { mode: "working-tree", label: "working tree diff", explicit };
+    const skipped = scope === "auto" ? describeSkippedCommits(cwd) : "";
+    return { mode: "working-tree", label: `working tree diff${skipped}`, explicit };
   }
 
   const baseRef = options.base || detectDefaultBranch(cwd);
-  const without = uncommitted > 0 ? ` (without ${uncommitted} uncommitted file${uncommitted === 1 ? "" : "s"})` : "";
-  return { mode: "branch", label: `branch diff against ${baseRef}${without}`, baseRef, uncommitted, explicit };
+  const label = `branch diff against ${baseRef}${without(uncommitted, "uncommitted file")}`;
+  return { mode: "branch", label, baseRef, uncommitted, explicit };
 }
 
 function formatSection(title, body) {
