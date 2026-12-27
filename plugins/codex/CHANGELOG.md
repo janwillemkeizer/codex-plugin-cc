@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.0
+
+- The target of a review names what it leaves out: `branch diff against main (without 2 uncommitted files)`, or `working tree diff (without 3 commits since origin/main)` when no scope was given.
+- In a review of a branch, Codex is told that files on disk hold uncommitted changes, and how to read the committed ones.
+
 ## 2.6.2
 
 - An answer in JSON that is no review ends with exit status 1, as the README says; with `--json` its `result` is null and `parseError` names the missing part.
