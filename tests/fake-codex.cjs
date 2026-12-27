@@ -8,7 +8,7 @@ const { spawn } = require("node:child_process");
 
 const STATE_PATH = path.join(__dirname, "fake-codex-state.json");
 const BEHAVIOR = JSON.parse(fs.readFileSync(path.join(__dirname, "fake-codex-config.json"), "utf8")).behavior;
-const SUBAGENT_BEHAVIORS = ["with-subagent", "with-late-subagent-message", "with-subagent-no-main-turn-completed", "with-slow-subagent", "subagent-error"];
+const SUBAGENT_BEHAVIORS = ["with-subagent", "with-late-subagent-message", "with-slow-subagent", "subagent-error"];
 
 const NO_USAGE_ANSWER = ["logged-out", "own-provider", "usage-read-refused", "account-read-hangs", "account-read-refused"];
 
@@ -79,6 +79,11 @@ function sendMessage(threadId, turnId, text, phase = "final_answer") {
   send({ method: "item/completed", params: { threadId, turnId, item: { type: "agentMessage", id: "msg_" + turnId, text, phase } } });
 }
 
+function sendAsyncQuestion(threadId, turnId) {
+  const item = { type: "agentMessage", text: "Is this on purpose?", phase: "final_answer", delivery: "async" };
+  sendItem("completed", threadId, turnId, item);
+}
+
 function sendError(threadId, turnId, willRetry, message, codexErrorInfo = "other") {
   send({ method: "error", params: { threadId, turnId, willRetry, error: { message, codexErrorInfo } } });
 }
@@ -123,12 +128,10 @@ function runSubagentTurn(threadId, turnId, subThreadId, subTurnId, payload) {
   if (BEHAVIOR !== "with-late-subagent-message") {
     sendMessage(threadId, turnId, payload);
   }
-  if (BEHAVIOR !== "with-subagent-no-main-turn-completed") {
-    sendTurnCompleted(threadId, turnId);
-  }
+  sendTurnCompleted(threadId, turnId);
 }
 
-// The main thread answers, waits longer than the plugin waits for silence, and then answers again.
+// The main thread answers while its subagent works, and answers again once that has ended.
 function runSlowSubagentTurn(threadId, turnId, subThreadId, subTurnId, payload) {
   sendTurnStarted(threadId, turnId);
   send(collabToolCall("started", threadId, turnId, subThreadId));
@@ -136,20 +139,7 @@ function runSlowSubagentTurn(threadId, turnId, subThreadId, subTurnId, payload) 
   sendMessage(threadId, turnId, JSON.stringify({ verdict: "approve", summary: "Not finished yet.", findings: [], next_steps: [] }));
   setTimeout(() => {
     send(collabToolCall("completed", threadId, turnId, subThreadId));
-    setTimeout(() => {
-      sendTurnCompleted(subThreadId, subTurnId);
-      sendMessage(threadId, turnId, payload);
-      sendTurnCompleted(threadId, turnId);
-    }, 500);
-  }, 500);
-}
-
-// The main thread answers while its call to a subagent runs, and answers again once that has ended.
-function runPendingCallTurn(threadId, turnId, subThreadId, payload) {
-  send(collabToolCall("started", threadId, turnId, subThreadId));
-  sendMessage(threadId, turnId, JSON.stringify({ verdict: "approve", summary: "Not finished yet.", findings: [], next_steps: [] }));
-  setTimeout(() => {
-    send(collabToolCall("completed", threadId, turnId, subThreadId));
+    sendTurnCompleted(subThreadId, subTurnId);
     sendMessage(threadId, turnId, payload);
     sendTurnCompleted(threadId, turnId);
   }, 500);
@@ -199,6 +189,16 @@ function runPlainTurn(threadId, turnId, payload) {
       sendMessage(threadId, turnId, "That was the review.", "commentary");
       sendTurnCompleted(threadId, turnId);
       break;
+    // A question that does not wait for its answer: Codex gives it the phase of a final answer.
+    case "async-question":
+      sendAsyncQuestion(threadId, turnId);
+      setTimeout(answer, 700);
+      break;
+    case "async-question-after-answer":
+      sendMessage(threadId, turnId, payload);
+      sendAsyncQuestion(threadId, turnId);
+      sendTurnCompleted(threadId, turnId);
+      break;
     case "answers-in-prose":
       sendMessage(threadId, turnId, "Looks good to me.");
       sendTurnCompleted(threadId, turnId);
@@ -214,9 +214,6 @@ function runPlainTurn(threadId, turnId, payload) {
         method: "turn/completed",
         params: { threadId, turn: { ...buildTurn(turnId, "interrupted"), error: { message: "The token budget is spent.", codexErrorInfo: null } } }
       });
-      break;
-    case "with-pending-subagent-call":
-      runPendingCallTurn(threadId, turnId, "thr_sub", payload);
       break;
     case "turn-interrupted-silently":
       sendTurnCompleted(threadId, turnId, "interrupted");

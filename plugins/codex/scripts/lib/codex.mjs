@@ -14,10 +14,6 @@
  *   completion: Promise<TurnCaptureState>,
  *   resolveCompletion: (state: TurnCaptureState) => void,
  *   finalStatus: Turn["status"] | null,
- *   finalAnswerSeen: boolean,
- *   pendingCollaborations: Set<string>,
- *   activeSubagentTurns: Set<string>,
- *   completionTimer: ReturnType<typeof setTimeout> | null,
  *   model: string,
  *   answer: string,
  *   lastNote: string,
@@ -159,10 +155,6 @@ function createTurnCaptureState(threadId, model, onProgress) {
     completion,
     resolveCompletion,
     finalStatus: null,
-    finalAnswerSeen: false,
-    pendingCollaborations: new Set(),
-    activeSubagentTurns: new Set(),
-    completionTimer: null,
     model,
     answer: "",
     lastNote: "",
@@ -177,32 +169,8 @@ function completeTurn(state, status) {
     return;
   }
 
-  clearTimeout(state.completionTimer);
   state.finalStatus = status;
   state.resolveCompletion(state);
-}
-
-function subagentWorkPending(state) {
-  return state.pendingCollaborations.size > 0 || state.activeSubagentTurns.size > 0;
-}
-
-/**
- * Codex can end a turn that used subagents without a `turn/completed` for the main thread. Once the
- * final answer is in and the subagent work has drained, the turn counts as completed.
- */
-function scheduleInferredCompletion(state) {
-  if (state.finalStatus || !state.finalAnswerSeen || subagentWorkPending(state)) {
-    return;
-  }
-
-  clearTimeout(state.completionTimer);
-  state.completionTimer = setTimeout(() => {
-    if (subagentWorkPending(state)) {
-      return;
-    }
-    emitProgress(state.onProgress, "Turn completion inferred after the main thread finished and subagent work drained.");
-    completeTurn(state, "completed");
-  }, 250);
 }
 
 function belongsToTurn(state, { params }) {
@@ -216,14 +184,6 @@ function recordItem(state, item, lifecycle, threadId) {
   const onMainThread = threadId === state.threadId;
 
   if (item.type === "collabAgentToolCall") {
-    if (onMainThread) {
-      if (lifecycle === "started" || item.status === "inProgress") {
-        state.pendingCollaborations.add(item.id);
-      } else {
-        state.pendingCollaborations.delete(item.id);
-        scheduleInferredCompletion(state);
-      }
-    }
     for (const receiverThreadId of item.receiverThreadIds) {
       registerThread(state, receiverThreadId);
     }
@@ -231,15 +191,12 @@ function recordItem(state, item, lifecycle, threadId) {
   }
 
   if (item.type === "agentMessage" && item.text && onMainThread) {
-    if (item.phase === "commentary") {
+    // A question that does not wait for its answer has the phase of a final answer.
+    if (item.phase === "commentary" || item.delivery === "async") {
       state.lastNote = item.text;
       return;
     }
     state.answer = item.text;
-    if (lifecycle === "completed" && item.phase === "final_answer") {
-      state.finalAnswerSeen = true;
-      scheduleInferredCompletion(state);
-    }
     return;
   }
 
@@ -264,9 +221,6 @@ function applyTurnNotification(state, message) {
       break;
     case "turn/started":
       state.threadTurnIds.set(message.params.threadId, message.params.turn.id);
-      if (message.params.threadId !== state.threadId) {
-        state.activeSubagentTurns.add(message.params.threadId);
-      }
       emitProgress(state.onProgress, `Turn started (${message.params.turn.id}).`);
       break;
     case "item/started":
@@ -290,8 +244,6 @@ function applyTurnNotification(state, message) {
       break;
     case "turn/completed":
       if (message.params.threadId !== state.threadId) {
-        state.activeSubagentTurns.delete(message.params.threadId);
-        scheduleInferredCompletion(state);
         break;
       }
       emitProgress(state.onProgress, `Turn ${message.params.turn.status}.`);
@@ -332,7 +284,6 @@ async function captureTurn(client, { threadId, model }, startRequest, onProgress
     });
     return await Promise.race([state.completion, exited]);
   } finally {
-    clearTimeout(state.completionTimer);
     client.setNotificationHandler(null);
   }
 }

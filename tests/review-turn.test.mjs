@@ -52,16 +52,6 @@ for (const [subject, behavior, lines] of [
       "Subagent design-challenger completed.",
       "Turn completed."
     ]
-  ],
-  [
-    "that the end of the turn is inferred",
-    "with-subagent-no-main-turn-completed",
-    [
-      "Starting subagent design-challenger via collaboration tool: wait.",
-      "Turn started (turn_2).",
-      "Subagent design-challenger completed.",
-      "Turn completion inferred after the main thread finished and subagent work drained."
-    ]
   ]
 ]) {
   test(`the progress names ${subject}`, () => {
@@ -172,12 +162,12 @@ for (const [title, behavior, usageLimitReached, parseError, rawOutput] of [
 for (const [title, behavior] of [
   ["adversarial review completes when Codex uses a subagent", "with-subagent"],
   ["adversarial review completes when a subagent ends after the final answer", "with-late-subagent-message"],
-  ["adversarial review completes when only the subagent's turn is reported as completed", "with-subagent-no-main-turn-completed"],
   ["adversarial review waits for a subagent that is slower than the main thread", "with-slow-subagent"],
-  ["adversarial review waits for a call to a subagent that is still running", "with-pending-subagent-call"],
   ["messages of another thread or an earlier turn are not taken for the review", "beside-another-turn"],
   ["adversarial review ends when Codex closes its stderr before it exits", "closes-stderr-first"],
   ["a note after the answer does not take its place", "commentary-after-answer"],
+  ["a question of Codex that waits for no answer does not end the review", "async-question"],
+  ["a question of Codex after its answer does not take its place", "async-question-after-answer"],
   ["an error Codex retries does not end the review", "retried-error"],
   ["an error on a subagent's thread does not end the review", "subagent-error"]
 ]) {
