@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.9.0
+
+- The review looks for serious mistakes: what a user meets in normal use, what damages stored data and what gives someone access they should not have. Each finding starts with the steps that lead to it.
+- Rare cases, two people acting at the same moment, small flaws and missing tests or logging are left out; no findings is a good outcome.
+- Codex goes through every behavior the change alters before it answers, and reports every finding that meets the bar. It was told to prefer one strong finding over several weak ones.
+
 ## 2.8.1
 
 - A command that a Codex rule allows cannot write during a review any more; 2.8.0 named this as the way that was left.

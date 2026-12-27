@@ -1,6 +1,6 @@
 {
   "name": "codex",
-  "version": "2.8.1",
+  "version": "2.9.0",
   "description": "Ask Codex for an adversarial review of the current change.",
   "author": {
     "name": "janwillemkeizer"
