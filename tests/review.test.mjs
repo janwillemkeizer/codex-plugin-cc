@@ -103,6 +103,8 @@ test("adversarial review reads its arguments from stdin, with everything a shell
 
 test("adversarial review accepts its arguments as one quoted string", () => {
   const { repo, binDir, env } = makeRepoWithChange();
+  run("git", ["checkout", "-q", "-b", "feature"], { cwd: repo });
+  run("git", ["commit", "-qam", "change"], { cwd: repo });
 
   const result = run("node", [SCRIPT, "adversarial-review", "--base main check the retry design"], { cwd: repo, env });
 
@@ -542,3 +544,20 @@ test("a review started in a subdirectory sees a new file elsewhere in the reposi
   assert.equal(JSON.parse(result.stdout).target.mode, "working-tree");
   assert.match(fakeState(binDir).lastTurnStart.prompt, /### new-in-root\.js\n```\nexport const added/);
 });
+
+for (const [title, args, reason] of [
+  ["a clean working tree", ["--scope", "working-tree"], "the working tree diff is empty"],
+  ["a branch without commits of its own", [], "the branch diff against main is empty"]
+]) {
+  test(`${title} is not sent to Codex`, () => {
+    const { repo, binDir, env } = makeRepoWithChange();
+    run("git", ["checkout", "-q", "--", "."], { cwd: repo });
+
+    const result = run("node", [SCRIPT, "adversarial-review", ...args], { cwd: repo, env });
+
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, `Nothing to review: ${reason}.\n`);
+    assert.equal(result.stdout, "");
+    assert.ok(!fs.existsSync(path.join(binDir, "fake-codex-state.json")), "Codex was started");
+  });
+}

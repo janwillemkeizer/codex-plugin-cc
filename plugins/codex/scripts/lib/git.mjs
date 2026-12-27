@@ -195,10 +195,11 @@ export function collectReviewContext(repoRoot, target) {
   let details;
   let diffs;
   let diffCommands;
+  let changedFiles;
 
   if (target.mode === "working-tree") {
     const state = getWorkingTreeState(repoRoot);
-    const changedFiles = [...new Set([...state.staged, ...state.unstaged, ...state.untracked])].sort();
+    changedFiles = [...new Set([...state.staged, ...state.unstaged, ...state.untracked])].sort();
     diffs = readInlineDiffs(repoRoot, changedFiles, [["--cached"], []]);
     diffCommands = `\`git ${DIFF.join(" ")} --cached\` and \`git ${DIFF.join(" ")}\``;
     details = collectWorkingTreeContext(repoRoot, state, changedFiles, diffs);
@@ -206,10 +207,14 @@ export function collectReviewContext(repoRoot, target) {
     const { baseRef } = target;
     const mergeBase = gitChecked(repoRoot, ["merge-base", "HEAD", baseRef]).stdout.trim();
     const commitRange = `${mergeBase}..HEAD`;
-    const changedFiles = gitPaths(repoRoot, ["diff", "--name-only", commitRange]);
+    changedFiles = gitPaths(repoRoot, ["diff", "--name-only", commitRange]);
     diffs = readInlineDiffs(repoRoot, changedFiles, [[commitRange]]);
     diffCommands = `\`git ${DIFF.join(" ")} ${commitRange}\``;
     details = collectBranchContext(repoRoot, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs });
+  }
+
+  if (changedFiles.length === 0) {
+    throw new Error(`Nothing to review: the ${target.label} is empty.`);
   }
 
   return {

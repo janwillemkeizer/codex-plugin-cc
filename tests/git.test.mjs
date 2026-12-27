@@ -85,9 +85,11 @@ test("a worktree inside the repository is no part of the change", () => {
   run("git", ["worktree", "add", "-q", ".claude/worktrees/other", "-b", "other"], { cwd });
 
   assert.equal(resolveReviewTarget(cwd, {}).mode, "branch");
-  const { summary, content } = collectReviewContext(cwd, resolveReviewTarget(cwd, { scope: "working-tree" }));
-  assert.equal(summary, "Reviewing 0 staged, 0 unstaged, and 0 untracked file(s).");
-  assert.match(content, /## Untracked Files\n\n\(none\)/);
+  fs.writeFileSync(path.join(cwd, "new.js"), "1\n");
+  assert.equal(
+    collectReviewContext(cwd, resolveReviewTarget(cwd, {})).summary,
+    "Reviewing 0 staged, 0 unstaged, and 1 untracked file(s)."
+  );
 });
 
 test("an untracked symlink is shown as the path it points to, never as what stands there", () => {
@@ -208,6 +210,7 @@ test("the target says whether the user chose it", () => {
 
 test("a review without a branch checked out names HEAD", () => {
   const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
+  fs.writeFileSync(path.join(cwd, "app.js"), "console.log('v2');\n");
   assert.equal(collectReviewContext(cwd, resolveReviewTarget(cwd, {})).branch, "main");
 
   run("git", ["checkout", "-q", "--detach"], { cwd });
