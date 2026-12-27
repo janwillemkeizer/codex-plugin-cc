@@ -166,6 +166,7 @@ for (const [title, behavior] of [
   ["messages of another thread are not taken for the review", "beside-another-thread"],
   ["adversarial review ends when Codex closes its stderr before it exits", "closes-stderr-first"],
   ["a note after the answer does not take its place", "commentary-after-answer"],
+  ["a plan or an empty message after the answer does not take its place", "other-text-after-answer"],
   ["a question of Codex that waits for no answer does not end the review", "async-question"],
   ["a question of Codex after its answer does not take its place", "async-question-after-answer"],
   ["an error Codex retries does not end the review", "retried-error"],

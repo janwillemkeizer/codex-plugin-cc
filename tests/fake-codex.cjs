@@ -192,6 +192,12 @@ function runPlainTurn(threadId, turnId, payload) {
       sendMessage(threadId, turnId, "That was the review.", "commentary");
       sendTurnCompleted(threadId, turnId);
       break;
+    case "other-text-after-answer":
+      sendMessage(threadId, turnId, payload);
+      sendItem("completed", threadId, turnId, { type: "plan", text: "Look at the tests as well." });
+      sendMessage(threadId, turnId, "");
+      sendTurnCompleted(threadId, turnId);
+      break;
     // A question that does not wait for its answer: Codex gives it the phase of a final answer.
     case "async-question":
       sendAsyncQuestion(threadId, turnId);
