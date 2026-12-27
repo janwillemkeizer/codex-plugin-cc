@@ -338,3 +338,61 @@ test("a base that does not exist gives the reason of git", () => {
 
   assert.throws(() => collectReviewContext(cwd, resolveReviewTarget(cwd, { base: "missing" })), /Not a valid object name missing/);
 });
+
+test("a small change is sent along complete, and nothing is said about more", () => {
+  const cwd = makeGitRepo({ "app.js": "1\n" });
+  fs.writeFileSync(path.join(cwd, "app.js"), "2\n");
+  fs.writeFileSync(path.join(cwd, "new.js"), "3\n");
+  const workingTree = collectReviewContext(cwd, resolveReviewTarget(cwd, {})).content;
+  run("git", ["checkout", "-q", "-b", "feature"], { cwd });
+  commitFiles(cwd, { "app.js": "2\n", "new.js": "3\n" }, "change");
+  const branch = collectReviewContext(cwd, resolveReviewTarget(cwd, {})).content;
+
+  const withoutHashes = (text) => text.replace(/\b[0-9a-f]{7,40}\b/g, "HASH");
+  const diff = "diff --git a/app.js b/app.js\nindex HASH..HASH 100644\n--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-1\n+2\n";
+  assert.equal(
+    withoutHashes(workingTree),
+    `## Git Status
+
+ M app.js
+?? new.js
+
+## Staged Diff
+
+(none)
+
+## Unstaged Diff
+
+${diff}
+## Untracked Files
+
+### new.js
+\`\`\`
+3
+\`\`\`
+`
+  );
+  assert.equal(
+    withoutHashes(branch),
+    `## Commit Log
+
+HASH (HEAD -> feature) change
+
+## Diff Stat
+
+ app.js | 2 +-
+ new.js | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+## Branch Diff
+
+${diff}diff --git a/new.js b/new.js
+new file mode 100644
+index HASH..HASH
+--- /dev/null
++++ b/new.js
+@@ -0,0 +1 @@
++3
+`
+  );
+});
