@@ -31,7 +31,8 @@ for (const [argv, options, positionals] of [
   [["--base=a=b", "-C", "dir"], { base: "a=b", cwd: "dir" }, []],
   [["--json=false", "--wait=true"], { json: false, wait: true }, []],
   [["--base", "--json"], { base: "--json" }, []],
-  [["--unknown", "-x", "-", "text"], {}, ["--unknown", "-x", "-", "text"]],
+  [["-x", "-", "text", "--unknown", "--json"], { json: true }, ["-x", "-", "text", "--unknown"]],
+  [["--", "--unknown", "text"], {}, ["--unknown", "text"]],
   [["--json", "--", "--base", "--", "main"], { json: true }, ["--base", "--", "main"]]
 ]) {
   test(`the arguments ${argv.join(" ")} are read`, () => {
@@ -42,5 +43,13 @@ for (const [argv, options, positionals] of [
 for (const option of ["--base", "-C"]) {
   test(`${option} without a value is refused`, () => {
     assert.throws(() => parseArgs(["text", option], CONFIG), { message: `Missing value for ${option}` });
+  });
+}
+
+for (const argv of [["--bse", "main"], ["--json", "--bse=main", "text"]]) {
+  test(`an unknown option before the text is refused: ${argv.join(" ")}`, () => {
+    assert.throws(() => parseArgs(argv, CONFIG), {
+      message: "Unknown option --bse. A focus text that starts with a dash goes after `--`."
+    });
   });
 }

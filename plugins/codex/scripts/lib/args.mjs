@@ -36,6 +36,10 @@ export function parseArgs(argv, { valueOptions, booleanOptions, aliasMap }) {
       continue;
     }
 
+    // Among the words of the text it is text; before them it is a mistake that would change the review.
+    if (dashes === "--" && positionals.length === 0) {
+      throw new Error(`Unknown option --${rawKey}. A focus text that starts with a dash goes after \`--\`.`);
+    }
     positionals.push(token);
   }
 

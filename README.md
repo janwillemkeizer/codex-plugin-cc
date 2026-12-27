@@ -33,6 +33,9 @@ node plugins/codex/scripts/codex-companion.mjs adversarial-review --json --base 
 | `--cwd <dir>` | The repository to review. |
 | `--json` | Print the payload as JSON. `result` holds `verdict` (`approve` or `needs-attention`), `summary`, `findings` and `next_steps`; `usageLimitReached` tells whether Codex had no usage left; `codex.model` and `codex.effort` name what did the review. |
 
+An unknown option before the focus text is refused; among its words it is part of the text. A focus text
+that starts with a dash goes after `--`.
+
 With `--arguments-from-stdin` as its only argument the companion reads the options and the focus text
 from stdin. The slash command uses it, so a backtick, a `$` or a quote in the focus text reaches Codex
 and not the shell.
