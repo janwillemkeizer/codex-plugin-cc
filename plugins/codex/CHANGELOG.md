@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.0
+
+- `--effort` sets the reasoning effort for one review; it ended up in the focus text.
+- The review names the model and the effort it was done with, also as `codex.model` and `codex.effort` with `--json`.
+- An answer that is no review gives exit status 1; it gave 0.
+- A note of Codex after its answer no longer takes the place of that answer.
+- The progress lines stay out of the review that Claude Code shows.
+- A maintenance check with a date in the future, from a clock that was wrong, no longer holds updates back.
+
 ## 2.4.0
 
 - Without `--base` the branch is reviewed against the default branch of `origin`, not the local one, so commits on `main` that are not pushed are reviewed.
