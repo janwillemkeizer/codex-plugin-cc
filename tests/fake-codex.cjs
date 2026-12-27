@@ -142,6 +142,17 @@ function runSlowSubagentTurn(threadId, turnId, subThreadId, subTurnId, payload) 
   }, 500);
 }
 
+// The main thread answers while its call to a subagent runs, and answers again once that has ended.
+function runPendingCallTurn(threadId, turnId, subThreadId, payload) {
+  send(collabToolCall("started", threadId, turnId, subThreadId));
+  sendMessage(threadId, turnId, JSON.stringify({ verdict: "approve", summary: "Not finished yet.", findings: [], next_steps: [] }));
+  setTimeout(() => {
+    send(collabToolCall("completed", threadId, turnId, subThreadId));
+    sendMessage(threadId, turnId, payload);
+    sendTurnCompleted(threadId, turnId);
+  }, 500);
+}
+
 // What goes on once the client has refused the request with id "approval-1".
 let onRefusal = null;
 
@@ -201,6 +212,9 @@ function runPlainTurn(threadId, turnId, payload) {
         method: "turn/completed",
         params: { threadId, turn: { ...buildTurn(turnId, "interrupted"), error: { message: "The token budget is spent.", codexErrorInfo: null } } }
       });
+      break;
+    case "with-pending-subagent-call":
+      runPendingCallTurn(threadId, turnId, "thr_sub", payload);
       break;
     case "turn-interrupted-silently":
       sendTurnCompleted(threadId, turnId, "interrupted");

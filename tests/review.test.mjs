@@ -382,6 +382,7 @@ for (const [title, behavior] of [
   ["adversarial review completes when a subagent ends after the final answer", "with-late-subagent-message"],
   ["adversarial review completes when only the subagent's turn is reported as completed", "with-subagent-no-main-turn-completed"],
   ["adversarial review waits for a subagent that is slower than the main thread", "with-slow-subagent"],
+  ["adversarial review waits for a call to a subagent that is still running", "with-pending-subagent-call"],
   ["messages of another thread or an earlier turn are not taken for the review", "beside-another-turn"],
   ["adversarial review ends when Codex closes its stderr before it exits", "closes-stderr-first"],
   ["a note after the answer does not take its place", "commentary-after-answer"],
