@@ -68,7 +68,7 @@ async function handleAdversarialReview(argv) {
     pluginVersion: readJsonFile(PLUGIN_MANIFEST).version,
     signal: lookups.signal
   });
-  const target = resolveReviewTarget(cwd, { base: options.base, scope: options.scope });
+  const target = resolveReviewTarget(repoRoot, { base: options.base, scope: options.scope });
   const context = collectReviewContext(repoRoot, target);
   const result = await runReviewTurn(repoRoot, {
     prompt: buildPrompt(target, context, focusText),

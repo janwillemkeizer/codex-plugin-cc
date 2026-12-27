@@ -530,3 +530,15 @@ test("without a subcommand the companion prints its usage", () => {
   assert.match(result.stdout, /codex-companion\.mjs adversarial-review \[--json\] \[--base <ref>\]/);
   assert.doesNotMatch(result.stdout, /task|status|cancel|transfer|setup/);
 });
+
+test("a review started in a subdirectory sees a new file elsewhere in the repository", () => {
+  const { repo, binDir, env } = makeRepoWithChange();
+  run("git", ["checkout", "-q", "--", "."], { cwd: repo });
+  fs.writeFileSync(path.join(repo, "new-in-root.js"), "export const added = true;\n");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: path.join(repo, "src"), env });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).target.mode, "working-tree");
+  assert.match(fakeState(binDir).lastTurnStart.prompt, /### new-in-root\.js\n```\nexport const added/);
+});
