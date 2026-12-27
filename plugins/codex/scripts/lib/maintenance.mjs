@@ -53,8 +53,9 @@ function writeState(statePath, state) {
 }
 
 function isDue(state, intervalDays, now) {
-  const checkedAt = Date.parse(state.checkedAt);
-  return Number.isNaN(checkedAt) || now.getTime() - checkedAt >= intervalDays * DAY_MS;
+  const age = now.getTime() - Date.parse(state.checkedAt);
+  // Without a readable date the age is NaN; a date in the future comes from a clock that was wrong.
+  return !(age >= 0 && age < intervalDays * DAY_MS);
 }
 
 async function fetchJsonWithTimeout(url, signal) {

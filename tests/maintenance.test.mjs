@@ -176,6 +176,15 @@ test("the sources are read again once the interval has passed", async () => {
   assert.equal(calls.length, 6, "at the interval the sources are read again");
 });
 
+test("a check that lies in the future does not hold back the next one", async () => {
+  const statePath = newStatePath();
+  await check({ statePath, now: later(DAY_MS) });
+
+  const notices = await check({ statePath, fetchJson: fakeFetch(NEWER_CLI) });
+
+  assert.deepEqual(notices, [CLI_NOTICE]);
+});
+
 test("a source that fails is read again at the next review, and the others keep their answer", async () => {
   const statePath = newStatePath();
   const calls = [];
