@@ -44,8 +44,9 @@ and not the shell.
 the process that was started.
 
 The exit status is 0 when there is a review, whatever its verdict, and 1 when there is none: nothing to
-review, no usage left, an answer that is no review, or an error. The reason stands on stderr or in
-`parseError`.
+review, no usage left, an answer that is no review, or an error. When the review could not start, or
+Codex itself stopped halfway, the reason stands on stderr and there is no output. Otherwise it stands in
+the output, with `--json` as `parseError`.
 
 ## What Codex gets
 
