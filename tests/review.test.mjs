@@ -228,6 +228,14 @@ test("Codex may only read, asks for no permission and keeps no record of the rev
   });
 });
 
+test("Codex gets the time to stop in good order", () => {
+  const { repo, env } = makeRepoWithChange("stops-slowly");
+
+  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+
+  assert.equal(JSON.parse(result.stdout).codex.stderr, "Stopped in good order.");
+});
+
 test("what Codex writes to stderr is in the payload, without its warning about the PATH", () => {
   const { repo, env } = makeRepoWithChange("uses-tools");
 

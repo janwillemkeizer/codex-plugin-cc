@@ -251,6 +251,10 @@ if (BEHAVIOR === "does-not-stop") {
   setTimeout(() => process.exit(), 12000);
 }
 
+if (BEHAVIOR === "stops-slowly") {
+  process.stdin.on("end", () => setTimeout(() => fs.writeSync(2, "Stopped in good order.\n"), 200));
+}
+
 if (BEHAVIOR === "closes-stderr-first") {
   process.stdin.on("end", () => {
     fs.closeSync(2);

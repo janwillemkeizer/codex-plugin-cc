@@ -184,7 +184,7 @@ export class CodexAppServerClient {
     this.proc.stdin.end();
     // Closing stdin ends the app-server; the signals are for one that does not listen. The review waits
     // for the exit, so the last one cannot be ignored. A signal to an ended process does nothing.
-    setTimeout(() => this.proc.kill("SIGTERM"), 50).unref();
+    setTimeout(() => this.proc.kill("SIGTERM"), 500).unref();
     setTimeout(() => this.proc.kill("SIGKILL"), 2000).unref();
 
     await this.exitPromise;
