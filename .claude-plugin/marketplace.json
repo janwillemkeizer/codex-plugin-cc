@@ -5,13 +5,13 @@
   },
   "metadata": {
     "description": "A fork of openai/codex-plugin-cc with only the Codex adversarial review.",
-    "version": "2.5.1"
+    "version": "2.6.0"
   },
   "plugins": [
     {
       "name": "codex",
       "description": "Ask Codex for an adversarial review of the current change.",
-      "version": "2.5.1",
+      "version": "2.6.0",
       "author": {
         "name": "janwillemkeizer"
       },

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.0
+
+- A Codex that is not logged in ends the review before it starts, with the command that logs in.
+- A `--base` that git does not know is named with git's own reason, without the options the plugin passes.
+
 ## 2.5.1
 
 - A Codex that cannot start ends the review at once; its process stayed, and the review waited for it.
