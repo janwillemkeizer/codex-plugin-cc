@@ -78,10 +78,6 @@ function shorten(text, limit = 96) {
   return `${normalized.slice(0, limit - 3)}...`;
 }
 
-function extractTurnId(message) {
-  return message?.params?.turnId ?? message?.params?.turn?.id ?? null;
-}
-
 /**
  * @param {ProgressReporter | null | undefined} onProgress
  * @param {string | null | undefined} message
@@ -205,14 +201,10 @@ function scheduleInferredCompletion(state) {
   }, 250);
 }
 
-function belongsToTurn(state, message) {
-  const messageThreadId = message?.params?.threadId ?? null;
-  if (!messageThreadId || !state.threadIds.has(messageThreadId)) {
-    return false;
-  }
-  const trackedTurnId = state.threadTurnIds.get(messageThreadId) ?? null;
-  const messageTurnId = extractTurnId(message);
-  return trackedTurnId === null || messageTurnId === null || messageTurnId === trackedTurnId;
+function belongsToTurn(state, { params }) {
+  const trackedTurnId = state.threadTurnIds.get(params.threadId);
+  const turnId = params.turnId ?? params.turn?.id ?? trackedTurnId;
+  return state.threadIds.has(params.threadId) && (!trackedTurnId || turnId === trackedTurnId);
 }
 
 /** @param {ThreadItem} item */
