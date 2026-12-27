@@ -168,7 +168,7 @@ test("the status of the first file keeps the column that tells staged from unsta
   assert.ok(content.startsWith("## Git Status\n\n M app.js\n"), content);
 });
 
-test("untracked files are sent along up to a total, and named beyond it", () => {
+test("untracked files are sent along up to a total, and counted beyond it", () => {
   const cwd = makeGitRepo({ "app.js": "console.log('v1');\n" });
   for (let index = 10; index < 40; index += 1) {
     fs.writeFileSync(path.join(cwd, `new-${index}.txt`), `${index}`.repeat(10 * 1024));
@@ -178,7 +178,8 @@ test("untracked files are sent along up to a total, and named beyond it", () => 
 
   assert.ok(content.length < 300 * 1024, `the context is ${content.length} characters`);
   assert.match(content, /### new-10\.txt\n```\n1010/);
-  assert.match(content, /### new-39\.txt\n\(not included: read this file yourself\)/);
+  assert.match(content, /\n\(17 more new files are not included: read them yourself, `git ls-files --others --exclude-standard` lists them\)\n/);
+  assert.match(content, /\n\?\? new-39\.txt\n/);
   assert.match(collectionGuidance, /lightweight summary/);
 });
 
@@ -299,3 +300,24 @@ for (const [title, originHead] of [
     assert.match(collectReviewContext(cwd, target).content, /\n\+console\.log\('v2'\);/);
   });
 }
+
+// Codex refuses a prompt of more than 2^20 characters.
+test("thousands of files leave the prompt within what Codex accepts, with the commands that list them all", () => {
+  const cwd = makeGitRepo({ "app.js": "1\n" });
+  fs.mkdirSync(path.join(cwd, "vendor"));
+  for (let index = 1000; index < 5000; index += 1) {
+    fs.writeFileSync(path.join(cwd, "vendor", `${"long-name-".repeat(12)}${index}.js`), "1\n");
+  }
+
+  const workingTree = collectReviewContext(cwd, resolveReviewTarget(cwd, {})).content;
+  run("git", ["checkout", "-q", "-b", "feature"], { cwd });
+  run("git", ["add", "."], { cwd });
+  run("git", ["commit", "-qm", "vendor"], { cwd });
+  const branch = collectReviewContext(cwd, resolveReviewTarget(cwd, {})).content;
+
+  assert.ok(workingTree.length < 2 ** 19, `the working tree gives ${workingTree.length} characters`);
+  assert.match(workingTree, /\n\(\d+ more lines: run `git status --short --untracked-files=all`\)\n/);
+  assert.ok(branch.length < 2 ** 19, `the branch gives ${branch.length} characters`);
+  assert.match(branch, /\n\(\d+ more lines: run `git diff --stat [0-9a-f]{40}\.\.HEAD`\)\n/);
+  assert.match(branch, /\n\(\d+ more lines: run `git diff --name-only [0-9a-f]{40}\.\.HEAD`\)\n/);
+});

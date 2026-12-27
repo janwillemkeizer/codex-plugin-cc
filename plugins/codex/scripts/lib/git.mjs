@@ -6,6 +6,7 @@ import { runCommand, runCommandChecked } from "./process.mjs";
 
 const MAX_UNTRACKED_BYTES = 24 * 1024;
 const MAX_UNTRACKED_TOTAL_BYTES = 256 * 1024;
+const MAX_LIST_CHARS = 64 * 1024;
 const MAX_INLINE_FILES = 2;
 const MAX_INLINE_DIFF_BYTES = 256 * 1024;
 
@@ -126,6 +127,20 @@ function formatSection(title, body) {
   return [`## ${title}`, "", body.trimEnd() || "(none)", ""].join("\n");
 }
 
+// A list of thousands of files would make the prompt longer than Codex accepts; the command shows the rest.
+function formatList(title, list, command) {
+  if (list.length <= MAX_LIST_CHARS) {
+    return formatSection(title, list);
+  }
+  const end = list.lastIndexOf("\n", MAX_LIST_CHARS);
+  const left = list.slice(end).trim().split("\n").length;
+  return formatSection(title, `${list.slice(0, end)}\n(${left} more lines: run \`${command}\`)`);
+}
+
+function gitList(cwd, title, args) {
+  return formatList(title, gitChecked(cwd, args).stdout, `git ${args.join(" ")}`);
+}
+
 function readUntrackedFile(absolutePath) {
   try {
     const stat = fs.lstatSync(absolutePath);
@@ -144,41 +159,49 @@ function readUntrackedFile(absolutePath) {
 }
 
 function readUntrackedFiles(cwd, files) {
+  const parts = [];
   let remainingBytes = MAX_UNTRACKED_TOTAL_BYTES;
-  return files.map((file) => {
-    const content = remainingBytes > 0 ? readUntrackedFile(path.join(cwd, file)) : "(not included: read this file yourself)";
-    remainingBytes -= Buffer.byteLength(content, "utf8");
-    return `### ${file}\n${content}`;
-  });
+  for (const file of files) {
+    if (remainingBytes <= 0) {
+      const left = files.length - parts.length;
+      parts.push(`(${left} more new files are not included: read them yourself, \`git ls-files --others --exclude-standard\` lists them)`);
+      break;
+    }
+    const part = `### ${file}\n${readUntrackedFile(path.join(cwd, file))}`;
+    remainingBytes -= Buffer.byteLength(part, "utf8");
+    parts.push(part);
+  }
+  return parts.join("\n\n");
 }
 
 function collectWorkingTreeContext(cwd, state, changedFiles, diffs) {
-  const status = gitChecked(cwd, ["status", "--short", "--untracked-files=all"]).stdout;
   const changes = diffs
     ? [formatSection("Staged Diff", diffs[0]), formatSection("Unstaged Diff", diffs[1])]
     : [
         formatSection("Staged Diff Stat", gitChecked(cwd, ["diff", "--shortstat", "--cached"]).stdout),
         formatSection("Unstaged Diff Stat", gitChecked(cwd, ["diff", "--shortstat"]).stdout),
-        formatSection("Changed Files", changedFiles.join("\n"))
+        formatList("Changed Files", changedFiles.join("\n"), "git status --short --untracked-files=all")
       ];
-  const untracked = readUntrackedFiles(cwd, state.untracked).join("\n\n");
 
   return {
     summary: `Reviewing ${state.staged.length} staged, ${state.unstaged.length} unstaged, and ${state.untracked.length} untracked file(s).`,
-    content: [formatSection("Git Status", status), ...changes, formatSection("Untracked Files", untracked)].join("\n")
+    content: [
+      gitList(cwd, "Git Status", ["status", "--short", "--untracked-files=all"]),
+      ...changes,
+      formatSection("Untracked Files", readUntrackedFiles(cwd, state.untracked))
+    ].join("\n")
   };
 }
 
 function collectBranchContext(cwd, { baseRef, currentBranch, mergeBase, commitRange, changedFiles, diffs }) {
-  const logOutput = gitChecked(cwd, ["log", "--oneline", "--decorate", commitRange]).stdout;
-  const diffStat = gitChecked(cwd, ["diff", "--stat", commitRange]).stdout;
-
   return {
     summary: `Reviewing branch ${currentBranch} against ${baseRef} from merge-base ${mergeBase}.`,
     content: [
-      formatSection("Commit Log", logOutput),
-      formatSection("Diff Stat", diffStat),
-      diffs ? formatSection("Branch Diff", diffs[0]) : formatSection("Changed Files", changedFiles.join("\n"))
+      gitList(cwd, "Commit Log", ["log", "--oneline", "--decorate", commitRange]),
+      gitList(cwd, "Diff Stat", ["diff", "--stat", commitRange]),
+      diffs
+        ? formatSection("Branch Diff", diffs[0])
+        : formatList("Changed Files", changedFiles.join("\n"), `git diff --name-only ${commitRange}`)
     ].join("\n")
   };
 }
