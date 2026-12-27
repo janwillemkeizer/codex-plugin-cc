@@ -144,7 +144,7 @@ for `~/.claude/plugins/cache/openai-codex/codex/<version>/scripts/codex-companio
 
 ```bash
 npm ci
-npm test          # node --test, with a fake Codex CLI
+npm test          # node --test, with a fake Codex CLI and with the installed one, its model in the test
 npm run build     # type-check against the installed Codex CLI
 npm run bump-version -- <version>
 ```
