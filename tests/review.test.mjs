@@ -587,6 +587,8 @@ for (const [title, args, effort] of [
 
 for (const [title, behavior, parseError, rawOutput] of [
   ["ends with a note and no answer", "only-commentary", /^Codex ended its turn without a review\.$/, "Reading the diff first."],
+  ["is broken off", "turn-interrupted", /^The token budget is spent\.$/, "Reading the diff first."],
+  ["is broken off without a reason", "turn-interrupted-silently", /^Codex ended its turn without a review\.$/, ""],
   ["answers in prose", "answers-in-prose", /is not valid JSON$/, "Looks good to me."]
 ]) {
   test(`a turn that ${title} is no review: exit status 1`, () => {

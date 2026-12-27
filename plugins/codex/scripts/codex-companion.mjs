@@ -85,10 +85,9 @@ async function handleAdversarialReview(argv) {
     onProgress: options.json ? null : (message) => process.stderr.write(`[codex] ${message}\n`)
   });
   // A turn that failed has no answer to parse: what Codex wrote before the error is not the review.
-  const parsed =
-    result.status !== 0 && result.errorMessage
-      ? { parsed: null, parseError: result.errorMessage, rawOutput: result.finalMessage }
-      : parseStructuredOutput(result.finalMessage, result.errorMessage ?? result.stderr);
+  const parsed = result.errorMessage
+    ? { parsed: null, parseError: result.errorMessage, rawOutput: result.finalMessage }
+    : parseStructuredOutput(result.finalMessage);
   if (result.usageLimitReached) {
     // Without usage the caller moves on to another reviewer: the answer waits for no lookup or update.
     lookups.abort();

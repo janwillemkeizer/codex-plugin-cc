@@ -295,6 +295,7 @@ function applyTurnNotification(state, message) {
         break;
       }
       emitProgress(state.onProgress, `Turn ${message.params.turn.status}.`);
+      state.error = message.params.turn.error ?? state.error;
       completeTurn(state, message.params.turn.status);
       break;
     default:
@@ -444,10 +445,9 @@ async function review(client, cwd, options) {
   const completed = turnState.finalStatus === "completed";
   const failed = !completed || !turnState.answer;
   const usageLimitReached = failed && USAGE_LIMIT_ERRORS.has(/** @type {string} */ (turnState.error?.codexErrorInfo));
-  let errorMessage = turnState.error?.message ?? null;
-  if (completed && failed) {
-    errorMessage = "Codex ended its turn without a review.";
-  }
+  // The error of a turn that did complete is one Codex recovered from.
+  const error = completed ? null : turnState.error;
+  let errorMessage = failed ? (error?.message ?? "Codex ended its turn without a review.") : null;
   if (usageLimitReached && !/usage limit/i.test(errorMessage)) {
     errorMessage = `Codex usage limit reached: ${errorMessage}`;
   }
@@ -464,15 +464,7 @@ async function review(client, cwd, options) {
   };
 }
 
-export function parseStructuredOutput(rawOutput, failureMessage) {
-  if (!rawOutput) {
-    return {
-      parsed: null,
-      parseError: failureMessage || "Codex did not return a final structured message.",
-      rawOutput: ""
-    };
-  }
-
+export function parseStructuredOutput(rawOutput) {
   try {
     return { parsed: JSON.parse(rawOutput), parseError: null, rawOutput };
   } catch (error) {

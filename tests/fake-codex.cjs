@@ -194,6 +194,17 @@ function runPlainTurn(threadId, turnId, payload) {
       send({ method: "model/rerouted", params: { threadId, turnId, fromModel: "gpt-default", toModel: "gpt-other", reason: "highRiskCyberActivity" } });
       answer();
       break;
+    // Codex names the reason in the turn itself: no error notification comes before it.
+    case "turn-interrupted":
+      sendMessage(threadId, turnId, "Reading the diff first.", "commentary");
+      send({
+        method: "turn/completed",
+        params: { threadId, turn: { ...buildTurn(turnId, "interrupted"), error: { message: "The token budget is spent.", codexErrorInfo: null } } }
+      });
+      break;
+    case "turn-interrupted-silently":
+      sendTurnCompleted(threadId, turnId, "interrupted");
+      break;
     case "turn-fails":
       sendError(threadId, turnId, true, "stream disconnected");
       sendTurnCompleted(threadId, turnId, "failed");
