@@ -31,4 +31,5 @@ CODEX_ARGUMENTS
 - If the raw arguments include `--background`, run that command with `Bash` and `run_in_background: true`, and tell the user: "Codex adversarial review started in the background."
 - Otherwise run it in the foreground with a 600000 ms timeout.
 - Return the command stdout verbatim, exactly as-is, including a "Plugin maintenance" section when there is one.
+- Lines that start with `[codex] ` are progress on stderr and no part of the review: leave them out.
 - Do not paraphrase, summarize, or add commentary before or after it.

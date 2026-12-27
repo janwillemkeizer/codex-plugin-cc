@@ -49,6 +49,7 @@ test("the adversarial review command runs the companion with the raw arguments a
   );
   assert.match(source, /This command is review-only\./);
   assert.match(source, /Return the command stdout verbatim/);
+  assert.match(source, /Lines that start with `\[codex\] ` are progress/);
   assert.match(source, /run_in_background: true/);
   assert.doesNotMatch(source, /\/codex:(status|result|cancel|review|rescue|setup|transfer)\b/);
 });
