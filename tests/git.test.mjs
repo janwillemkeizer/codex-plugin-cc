@@ -222,7 +222,7 @@ test("a new file is sent along up to 24 KiB, and a larger one is named with its 
   const { content } = collectReviewContext(cwd, resolveReviewTarget(cwd, {}));
 
   assert.match(content, /### at-limit\.txt\n```\naaa/);
-  assert.match(content, /### too-large\.txt\n\(skipped: 24577 bytes exceeds 24576 byte limit\)/);
+  assert.match(content, /### too-large\.txt\n\(not included, 24577 bytes: read this file yourself\)/);
 });
 
 test("a user who has git always write colours sends none of them to Codex", () => {

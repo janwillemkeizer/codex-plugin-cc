@@ -137,7 +137,7 @@ function readUntrackedFile(absolutePath) {
       return `(symlink to ${fs.readlinkSync(absolutePath)})`;
     }
     if (stat.size > MAX_UNTRACKED_BYTES) {
-      return `(skipped: ${stat.size} bytes exceeds ${MAX_UNTRACKED_BYTES} byte limit)`;
+      return `(not included, ${stat.size} bytes: read this file yourself)`;
     }
     const buffer = fs.readFileSync(absolutePath);
     return isProbablyText(buffer) ? `\`\`\`\n${buffer.toString("utf8").trimEnd()}\n\`\`\`` : "(skipped: binary file)";
