@@ -17,7 +17,10 @@ function makeRepoWithChange(behavior) {
   const binDir = makeTempDir();
   installFakeCodex(binDir, behavior);
   fs.writeFileSync(path.join(repo, "src", "app.js"), "export const value = items[0].id;\n");
-  return { repo, binDir, env: buildEnv(binDir) };
+  const env = buildEnv(binDir);
+  // A review that hangs fails its test: without a limit it would hold up the whole run.
+  const review = (...args) => run("node", [SCRIPT, "adversarial-review", ...args], { cwd: repo, env, timeout: 10000 });
+  return { repo, binDir, env, review };
 }
 
 // What the stand-in for Codex recorded.
@@ -26,9 +29,9 @@ function fakeState(binDir) {
 }
 
 test("adversarial review renders the structured findings", () => {
-  const { repo, env } = makeRepoWithChange();
+  const { review } = makeRepoWithChange();
 
-  const result = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+  const result = review();
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /# Codex Adversarial Review/);
@@ -39,12 +42,9 @@ test("adversarial review renders the structured findings", () => {
 });
 
 test("adversarial review --json prints the payload with the parsed result", () => {
-  const { repo, env } = makeRepoWithChange();
+  const { review } = makeRepoWithChange();
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--wait", "--json", "--scope", "working-tree"], {
-    cwd: repo,
-    env
-  });
+  const result = review("--wait", "--json", "--scope", "working-tree");
 
   assert.equal(result.status, 0, result.stderr);
   const payload = JSON.parse(result.stdout);
@@ -72,9 +72,9 @@ test("adversarial review --json prints the payload with the parsed result", () =
 });
 
 test("adversarial review --json reports a clean approval", () => {
-  const { repo, env } = makeRepoWithChange("adversarial-clean");
+  const { review } = makeRepoWithChange("adversarial-clean");
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const result = review("--json");
 
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).result, {
@@ -102,11 +102,11 @@ test("adversarial review reads its arguments from stdin, with everything a shell
 });
 
 test("adversarial review accepts its arguments as one quoted string", () => {
-  const { repo, binDir, env } = makeRepoWithChange();
+  const { repo, binDir, review } = makeRepoWithChange();
   run("git", ["checkout", "-q", "-b", "feature"], { cwd: repo });
   run("git", ["commit", "-qam", "change"], { cwd: repo });
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--base main check the retry design"], { cwd: repo, env });
+  const result = review("--base main check the retry design");
 
   assert.equal(result.status, 0, result.stderr);
   const state = fakeState(binDir);
@@ -115,12 +115,9 @@ test("adversarial review accepts its arguments as one quoted string", () => {
 });
 
 test("adversarial review passes the change, the focus text, the model and the shape of the answer to Codex", () => {
-  const { repo, binDir, env } = makeRepoWithChange();
+  const { binDir, review } = makeRepoWithChange();
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--model", "gpt-test", "look", "for", "race", "conditions"], {
-    cwd: repo,
-    env
-  });
+  const result = review("--model", "gpt-test", "look", "for", "race", "conditions");
 
   assert.equal(result.status, 0, result.stderr);
   const state = fakeState(binDir);
@@ -134,9 +131,9 @@ test("adversarial review passes the change, the focus text, the model and the sh
 });
 
 test("adversarial review rejects a staged-only scope", () => {
-  const { repo, env } = makeRepoWithChange();
+  const { review } = makeRepoWithChange();
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--scope", "staged"], { cwd: repo, env });
+  const result = review("--scope", "staged");
 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Unsupported review scope "staged"/i);
@@ -144,9 +141,9 @@ test("adversarial review rejects a staged-only scope", () => {
 });
 
 test("adversarial review shows the reasoning summary Codex returns", () => {
-  const { repo, env } = makeRepoWithChange("with-reasoning");
+  const { review } = makeRepoWithChange("with-reasoning");
 
-  const result = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+  const result = review();
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Reasoning:/);
@@ -154,10 +151,10 @@ test("adversarial review shows the reasoning summary Codex returns", () => {
 });
 
 test("adversarial review reports progress on stderr, and not with --json", () => {
-  const { repo, env } = makeRepoWithChange();
+  const { review } = makeRepoWithChange();
 
-  const plain = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
-  const json = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const plain = review();
+  const json = review("--json");
 
   assert.equal(
     plain.stderr,
@@ -204,9 +201,9 @@ for (const [subject, behavior, lines] of [
   ]
 ]) {
   test(`the progress names ${subject}`, () => {
-    const { repo, env } = makeRepoWithChange(behavior);
+    const { review } = makeRepoWithChange(behavior);
 
-    const { stderr } = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+    const { stderr } = review();
 
     const [, afterStart] = stderr.split("[codex] Turn started (turn_1).\n");
     assert.deepEqual(afterStart.trimEnd().split("\n"), lines.map((line) => `[codex] ${line}`));
@@ -214,9 +211,9 @@ for (const [subject, behavior, lines] of [
 }
 
 test("Codex may only read, asks for no permission and keeps no record of the review", () => {
-  const { repo, binDir, env } = makeRepoWithChange();
+  const { repo, binDir, review } = makeRepoWithChange();
 
-  run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  review("--json");
 
   assert.deepEqual(fakeState(binDir).lastThreadStart, {
     cwd: fs.realpathSync(repo),
@@ -229,17 +226,17 @@ test("Codex may only read, asks for no permission and keeps no record of the rev
 });
 
 test("Codex gets the time to stop in good order", () => {
-  const { repo, env } = makeRepoWithChange("stops-slowly");
+  const { review } = makeRepoWithChange("stops-slowly");
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const result = review("--json");
 
   assert.equal(JSON.parse(result.stdout).codex.stderr, "Stopped in good order.");
 });
 
 test("what Codex writes to stderr is in the payload, without its warning about the PATH", () => {
-  const { repo, env } = makeRepoWithChange("uses-tools");
+  const { review } = makeRepoWithChange("uses-tools");
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const result = review("--json");
 
   assert.equal(JSON.parse(result.stdout).codex.stderr, "A note of Codex.");
 });
@@ -256,10 +253,10 @@ test("adversarial review fails outside a git repository", () => {
 });
 
 test("adversarial review exits 1 with Codex's error when the turn fails", () => {
-  const { repo, env } = makeRepoWithChange("turn-fails");
+  const { review } = makeRepoWithChange("turn-fails");
 
-  const json = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-  const plain = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+  const json = review("--json");
+  const plain = review();
 
   assert.equal(json.status, 1);
   const payload = JSON.parse(json.stdout);
@@ -274,10 +271,10 @@ test("adversarial review exits 1 with Codex's error when the turn fails", () => 
 });
 
 test("a review returns at once when Codex has no usage left, without starting a thread", () => {
-  const { repo, binDir, env } = makeRepoWithChange("usage-exhausted");
+  const { binDir, review } = makeRepoWithChange("usage-exhausted");
 
-  const json = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-  const plain = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+  const json = review("--json");
+  const plain = review();
 
   const message =
     "Codex usage limit reached: the account has no usage left (5 hour window 100% used, resets 2026-12-27T00:36:35.000Z). No review was started.";
@@ -300,9 +297,9 @@ for (const behavior of [
   "usage-read-unsupported"
 ]) {
   test(`a review runs when the usage answer does not rule it out (${behavior})`, () => {
-    const { repo, env } = makeRepoWithChange(behavior);
+    const { review } = makeRepoWithChange(behavior);
 
-    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+    const result = review("--json");
 
     assert.equal(result.status, 0, result.stderr);
     const payload = JSON.parse(result.stdout);
@@ -311,36 +308,11 @@ for (const behavior of [
   });
 }
 
-test("a usage limit during the turn ends the review without waiting for the turn to complete", () => {
-  const { repo, env } = makeRepoWithChange("usage-limit-mid-turn");
-
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
-
-  assert.equal(result.status, 1, result.stderr);
-  const payload = JSON.parse(result.stdout);
-  assert.equal(payload.usageLimitReached, true);
-  assert.equal(payload.parseError, "You've hit your usage limit. Try again at 1:36 AM.");
-  assert.equal(payload.result, null);
-});
-
-test("a usage limit after Codex wrote a note still gives the usage-limit message, not a parse error", () => {
-  const { repo, env } = makeRepoWithChange("usage-limit-after-commentary");
-
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
-
-  assert.equal(result.status, 1, result.stderr);
-  const payload = JSON.parse(result.stdout);
-  assert.equal(payload.usageLimitReached, true);
-  assert.equal(payload.parseError, "You've hit your usage limit. Try again at 1:36 AM.");
-  assert.equal(payload.result, null);
-  assert.equal(payload.rawOutput, "Reading the diff first.");
-});
-
 test("a review starts when Codex never answers the usage question", () => {
-  const { repo, env } = makeRepoWithChange("usage-read-hangs");
+  const { review } = makeRepoWithChange("usage-read-hangs");
 
   const started = Date.now();
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 15000 });
+  const result = review("--json");
   const elapsed = Date.now() - started;
 
   assert.equal(result.status, 0, result.stderr);
@@ -350,32 +322,26 @@ test("a review starts when Codex never answers the usage question", () => {
   assert.ok(elapsed >= 3000 && elapsed < 6000, `waited ${elapsed} ms for the usage answer; the wait is 3000 ms`);
 });
 
-for (const [owner, behavior] of [
-  ["project", "spend-limit-mid-turn"],
-  ["gateway", "gateway-limit-mid-turn"]
+for (const [title, behavior, usageLimitReached, parseError, rawOutput] of [
+  ["a usage limit", "usage-limit-mid-turn", true, "You've hit your usage limit. Try again at 1:36 AM.", ""],
+  ["a usage limit after a note", "usage-limit-after-commentary", true, "You've hit your usage limit. Try again at 1:36 AM.", "Reading the diff first."],
+  ["a spend limit of the project", "spend-limit-mid-turn", true, "Codex usage limit reached: The project budget is spent.", ""],
+  ["a spend limit of the gateway", "gateway-limit-mid-turn", true, "Codex usage limit reached: The gateway budget is spent.", ""],
+  ["another error", "fatal-error-mid-turn", false, "The model was not found.", ""]
 ]) {
-  test(`a spend limit of the ${owner} during the turn counts as a usage limit and says so`, () => {
-    const { repo, env } = makeRepoWithChange(behavior);
+  test(`${title} that Codex will not retry ends the review without waiting for the turn to complete`, () => {
+    const { review } = makeRepoWithChange(behavior);
 
-    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+    const result = review("--json");
 
     assert.equal(result.status, 1, result.stderr);
     const payload = JSON.parse(result.stdout);
-    assert.equal(payload.usageLimitReached, true);
-    assert.equal(payload.parseError, `Codex usage limit reached: The ${owner} budget is spent.`);
+    assert.deepEqual(
+      [payload.usageLimitReached, payload.parseError, payload.rawOutput, payload.result],
+      [usageLimitReached, parseError, rawOutput, null]
+    );
   });
 }
-
-test("another error Codex will not retry ends the review at once, and is no usage limit", () => {
-  const { repo, env } = makeRepoWithChange("fatal-error-mid-turn");
-
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
-
-  assert.equal(result.status, 1, result.stderr);
-  const payload = JSON.parse(result.stdout);
-  assert.equal(payload.usageLimitReached, false);
-  assert.equal(payload.parseError, "The model was not found.");
-});
 
 for (const [title, behavior] of [
   ["adversarial review completes when Codex uses a subagent", "with-subagent"],
@@ -390,9 +356,9 @@ for (const [title, behavior] of [
   ["an error on a subagent's thread does not end the review", "subagent-error"]
 ]) {
   test(title, () => {
-    const { repo, env } = makeRepoWithChange(behavior);
+    const { review } = makeRepoWithChange(behavior);
 
-    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+    const result = review("--json");
 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
@@ -400,19 +366,19 @@ for (const [title, behavior] of [
 }
 
 test("adversarial review fails with what Codex wrote last when it crashes", () => {
-  const { repo, env } = makeRepoWithChange("dies-with-a-reason");
+  const { review } = makeRepoWithChange("dies-with-a-reason");
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+  const result = review("--json");
 
   assert.equal(result.status, 1);
   assert.equal(result.stderr, "codex app-server exited unexpectedly (exit 3).\npanicked at core.rs\n");
 });
 
 test("a process that keeps the stderr of a crashed Codex open does not hold back the review", () => {
-  const { repo, env } = makeRepoWithChange("dies-with-a-reason-too-late");
+  const { review } = makeRepoWithChange("dies-with-a-reason-too-late");
 
   const started = Date.now();
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+  const result = review("--json");
   const elapsed = Date.now() - started;
 
   assert.equal(result.status, 1);
@@ -426,9 +392,9 @@ for (const [behavior, reason] of [
   ["speaks-no-json", /^Failed to parse codex app-server JSONL: .*Welcome to Codex.*\n$/]
 ]) {
   test(`adversarial review ends with the reason when Codex cannot start: ${behavior}`, () => {
-    const { repo, binDir, env } = makeRepoWithChange(behavior);
+    const { binDir, review } = makeRepoWithChange(behavior);
 
-    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+    const result = review("--json");
 
     assert.equal(result.status, 1);
     assert.match(result.stderr, reason);
@@ -438,9 +404,9 @@ for (const [behavior, reason] of [
 }
 
 test("adversarial review refuses what Codex asks permission for, and Codex goes on without it", () => {
-  const { repo, env } = makeRepoWithChange("asks-approval");
+  const { review } = makeRepoWithChange("asks-approval");
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+  const result = review("--json");
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
@@ -451,9 +417,9 @@ for (const [moment, behavior] of [
   ["before the turn completes", "dies-mid-turn"]
 ]) {
   test(`adversarial review fails when the app-server exits ${moment}`, () => {
-    const { repo, env } = makeRepoWithChange(behavior);
+    const { review } = makeRepoWithChange(behavior);
 
-    const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+    const result = review("--json");
 
     assert.equal(result.status, 1);
     assert.equal(result.stderr, "codex app-server exited unexpectedly (exit 3).\n");
@@ -462,11 +428,11 @@ for (const [moment, behavior] of [
 }
 
 test("adversarial review says that the app-server exited when it does so while the prompt is written", () => {
-  const { repo, env } = makeRepoWithChange("dies-during-prompt");
+  const { repo, review } = makeRepoWithChange("dies-during-prompt");
   // Larger than the buffer of a pipe, so part of the prompt is still to be written.
   fs.writeFileSync(path.join(repo, "src", "app.js"), "export const value = 1;\n".repeat(8000));
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
+  const result = review("--json");
 
   assert.equal(result.status, 1);
   assert.equal(result.stderr, "codex app-server exited unexpectedly (exit 3).\n");
@@ -488,9 +454,9 @@ test("adversarial review leaves no process and no state behind", async () => {
 });
 
 test("an app-server that does not stop when asked to is ended, and the review is printed", () => {
-  const { repo, binDir, env } = makeRepoWithChange("does-not-stop");
+  const { binDir, review } = makeRepoWithChange("does-not-stop");
 
-  const result = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env, timeout: 10000 });
+  const result = review("--json");
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).result.verdict, "needs-attention");
@@ -515,7 +481,7 @@ test("a review that is terminated stops its Codex app-server", async (t) => {
 
 for (const command of ["review", "task", "task-worker", "setup", "status", "result", "cancel", "transfer"]) {
   test(`the ${command} command is gone`, () => {
-    const { repo, env } = makeRepoWithChange();
+    const { repo, env, review } = makeRepoWithChange();
 
     const result = run("node", [SCRIPT, command], { cwd: repo, env });
 
@@ -543,10 +509,10 @@ for (const [title, args, reason] of [
   ["a branch without commits of its own", [], "the branch diff against main is empty"]
 ]) {
   test(`${title} is not sent to Codex`, () => {
-    const { repo, binDir, env } = makeRepoWithChange();
+    const { repo, binDir, review } = makeRepoWithChange();
     run("git", ["checkout", "-q", "--", "."], { cwd: repo });
 
-    const result = run("node", [SCRIPT, "adversarial-review", ...args], { cwd: repo, env });
+    const result = review(...args);
 
     assert.equal(result.status, 1);
     assert.equal(result.stderr, `Nothing to review: ${reason}.\n`);
@@ -560,9 +526,9 @@ for (const [title, name] of [
   ["is a file", "src/app.js"]
 ]) {
   test(`a --cwd that ${title} is named in the error`, () => {
-    const { repo, env } = makeRepoWithChange();
+    const { repo, review } = makeRepoWithChange();
 
-    const result = run("node", [SCRIPT, "adversarial-review", "--cwd", name], { cwd: repo, env });
+    const result = review("--cwd", name);
 
     assert.equal(result.status, 1);
     assert.equal(result.stderr, `${path.join(fs.realpathSync(repo), name)} is not a folder.\n`);
@@ -574,9 +540,9 @@ for (const [title, args, effort] of [
   ["without --effort Codex keeps the effort of its own configuration", [], null]
 ]) {
   test(title, () => {
-    const { repo, binDir, env } = makeRepoWithChange();
+    const { binDir, review } = makeRepoWithChange();
 
-    const result = run("node", [SCRIPT, "adversarial-review", ...args, "look", "closely"], { cwd: repo, env });
+    const result = review(...args, "look", "closely");
 
     assert.equal(result.status, 0, result.stderr);
     const { lastTurnStart } = fakeState(binDir);
@@ -592,10 +558,10 @@ for (const [title, behavior, parseError, rawOutput] of [
   ["answers in prose", "answers-in-prose", /is not valid JSON$/, "Looks good to me."]
 ]) {
   test(`a turn that ${title} is no review: exit status 1`, () => {
-    const { repo, env } = makeRepoWithChange(behavior);
+    const { review } = makeRepoWithChange(behavior);
 
-    const json = run("node", [SCRIPT, "adversarial-review", "--json"], { cwd: repo, env });
-    const plain = run("node", [SCRIPT, "adversarial-review"], { cwd: repo, env });
+    const json = review("--json");
+    const plain = review();
 
     assert.equal(json.status, 1);
     const payload = JSON.parse(json.stdout);
@@ -613,10 +579,10 @@ for (const [title, behavior, args, model, effort] of [
   ["the model Codex switched to", "other-model", [], "gpt-other", "low"]
 ]) {
   test(`the review names its model and effort: ${title}`, () => {
-    const { repo, env } = makeRepoWithChange(behavior);
+    const { review } = makeRepoWithChange(behavior);
 
-    const json = run("node", [SCRIPT, "adversarial-review", "--json", ...args], { cwd: repo, env });
-    const plain = run("node", [SCRIPT, "adversarial-review", ...args], { cwd: repo, env });
+    const json = review("--json", ...args);
+    const plain = review(...args);
 
     const { codex } = JSON.parse(json.stdout);
     assert.deepEqual([codex.model, codex.effort], [model, effort]);
